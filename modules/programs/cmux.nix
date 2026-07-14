@@ -78,5 +78,6 @@ in {
     ${writeInt "browserOpenSidebarPullRequestLinksInCmuxBrowser" 0}
     ${writeInt "browserOpenTerminalLinksInCmuxBrowser" 0}
     ${writeInt "workspaceAutoReorderOnNotification" 0}
+    ${writeString "workspacePresentationMode" "minimal"}
   '';
 }

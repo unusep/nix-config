@@ -36,6 +36,19 @@
     fzf
     zoxide
     lazygit
+    codex
+    _1password-cli
+    (pkgs.writeShellScriptBin "nup" ''
+      set -euo pipefail
+      export PATH="/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/sbin:/usr/bin:/bin:$PATH"
+
+      flake_dir="$HOME/nix-config"
+      host="$(scutil --get LocalHostName)"
+
+      cd "$flake_dir"
+      nix flake update
+      sudo HOSTNAME="$host" darwin-rebuild switch --flake "path:$flake_dir" --impure
+    '')
 
     nodejs
     bun
