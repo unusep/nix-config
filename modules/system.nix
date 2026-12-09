@@ -22,9 +22,23 @@
     curl
     aerospace
     vscode
+    defaultbrowser
+    keepingyouawake
   ];
 
+  # KeepingYouAwake: start at login and keep the Mac awake indefinitely.
+  launchd.user.agents.keepingyouawake.serviceConfig = {
+    ProgramArguments = [ "/usr/bin/open" "-a" "/Applications/Nix Apps/KeepingYouAwake.app" ];
+    RunAtLoad = true;
+  };
+
   system.defaults = {
+    CustomUserPreferences."info.marcel-dierkes.KeepingYouAwake" = {
+      "info.marcel-dierkes.KeepingYouAwake.ActivateOnLaunch" = true;
+      "info.marcel-dierkes.KeepingYouAwake.TimeInterval" = 0; # 0 = indefinitely
+      "info.marcel-dierkes.KeepingYouAwake.BatteryCapacityThresholdEnabled" = false;
+      "info.marcel-dierkes.KeepingYouAwake.LowPowerModeMonitoringEnabled" = false;
+    };
     controlcenter.Bluetooth = true;
     dock = {
       autohide = false;
@@ -32,7 +46,7 @@
       orientation = "left";
       wvous-br-corner = 1;
       persistent-apps = [
-        "/Applications/Arc.app"
+        "/Applications/Google Chrome.app"
         "/Applications/cmux.app"
         "/System/Applications/Messages.app"
       ];
@@ -47,8 +61,8 @@
       "com.apple.trackpad.scaling" = 3.0;
     };
     CustomUserPreferences = {
-      "company.thebrowser.Browser" = {
-        # Arc is Chromium-based. This disables Arc's built-in password manager
+      "com.google.Chrome" = {
+        # Disables Chrome's built-in password manager
         # and force-installs the 1Password browser extension.
         PasswordManagerEnabled = false;
         ExtensionInstallForcelist = [
@@ -61,12 +75,24 @@
   security.pam.services.sudo_local.touchIdAuth = true;
 
   environment.etc."sudoers.d/darwin-rebuild".text = ''
-    ${user} ALL=(root) NOPASSWD: /run/current-system/sw/bin/darwin-rebuild
+    ${user} ALL=(root) NOPASSWD: /run/current-system/sw/bin/darwin-rebuild, /usr/sbin/installer
   '';
 
   system.activationScripts.preActivation.text = ''
     if [ -d /Users/${user}/nix-config/.git ]; then
       chown -R ${user}:staff /Users/${user}/nix-config/.git
+    fi
+  '';
+
+  system.activationScripts.postActivation.text = ''
+    # Prevent macOS DarkWake/Bluetooth loop on battery by disabling TCPKeepAlive and PowerNap
+    echo "Configuring power management (disabling tcpkeepalive and powernap on battery)..."
+    /usr/bin/pmset -b tcpkeepalive 0
+    /usr/bin/pmset -b powernap 0
+
+    # Ensure Google Chrome is the default browser
+    if ! sudo -u ${user} ${pkgs.defaultbrowser}/bin/defaultbrowser | grep -q '^\* chrome$'; then
+      sudo -u ${user} ${pkgs.defaultbrowser}/bin/defaultbrowser chrome
     fi
   '';
 
@@ -88,11 +114,14 @@
       "watchexec"
     ];
     casks = [
+      "openscad"
+      "bambu-studio"
+      "surfshark"
       "manaflow-ai/cmux/cmux"
       "1password"
       "claude"
       "docker"
-      "arc"
+      "google-chrome"
       "wontaeyang/hrm/hrm"
       "karabiner-elements"
       "ollama"

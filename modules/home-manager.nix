@@ -1,4 +1,10 @@
-{ pkgs, user, ... }: {
+{
+  pkgs,
+  user,
+  config,
+  ...
+}:
+{
   home.homeDirectory = "/Users/${user}";
   home.stateVersion = "24.05";
 
@@ -10,7 +16,8 @@
         PATH = "/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin";
       };
       ProgramArguments = [
-        "/bin/sh" "-c"
+        "/bin/sh"
+        "-c"
         ''
           if ! curl -s --max-time 5 https://cache.nixos.org > /dev/null 2>&1; then
             echo "No network, skipping update"
@@ -21,11 +28,25 @@
           nix flake update 2>&1
         ''
       ];
-      StartCalendarInterval = [{ Hour = 4; Minute = 0; }];
+      StartCalendarInterval = [
+        {
+          Hour = 4;
+          Minute = 0;
+        }
+      ];
       StandardOutPath = "/tmp/nix-flake-update.log";
       StandardErrorPath = "/tmp/nix-flake-update.log";
     };
   };
+  # 1. Automatically write prefix = ~/.npm-global to your ~/.npmrc file
+  home.file.".npmrc".text = ''
+    prefix=${config.home.homeDirectory}/.npm-global
+  '';
+
+  # 2. Add the global binaries directory to your shell's PATH
+  home.sessionPath = [
+    "${config.home.homeDirectory}/.npm-global/bin"
+  ];
 
   home.packages = with pkgs; [
     ripgrep
@@ -40,7 +61,7 @@
     _1password-cli
     (pkgs.writeShellScriptBin "nup" ''
       set -euo pipefail
-      export PATH="/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/sbin:/usr/bin:/bin:$PATH"
+      export PATH="/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/sbin:/usr/bin:/bin:$HOME/.npm-global/bin:$PATH"
 
       flake_dir="$HOME/nix-config"
       host="$(scutil --get LocalHostName)"
@@ -55,7 +76,10 @@
     python313
 
     (rust-bin.nightly.latest.default.override {
-      extensions = [ "rust-src" "rust-analyzer" ];
+      extensions = [
+        "rust-src"
+        "rust-analyzer"
+      ];
     })
 
     cmake

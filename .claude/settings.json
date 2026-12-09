@@ -23,5 +23,9 @@
     "typescript-lsp@claude-plugins-official": true
   },
   "promptSuggestionEnabled": false,
-  "voiceEnabled": true
+  "theme": "dark-daltonized",
+  "editorMode": "vim",
+  "voiceEnabled": true,
+  "agentPushNotifEnabled": true,
+  "outputStyle": "Concise"
 }

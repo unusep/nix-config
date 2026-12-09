@@ -17,7 +17,7 @@
           run = "move-node-to-workspace T";
         }
         {
-          "if".app-id = "company.thebrowser.Browser";
+          "if".app-id = "com.google.Chrome";
           run = "move-node-to-workspace B";
         }
         {
