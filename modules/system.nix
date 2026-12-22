@@ -28,8 +28,29 @@
 
   # KeepingYouAwake: start at login and keep the Mac awake indefinitely.
   launchd.user.agents.keepingyouawake.serviceConfig = {
-    ProgramArguments = [ "/usr/bin/open" "-a" "/Applications/Nix Apps/KeepingYouAwake.app" ];
+    ProgramArguments = [
+      "/usr/bin/open"
+      "-a"
+      "/Applications/Nix Apps/KeepingYouAwake.app"
+    ];
     RunAtLoad = true;
+  };
+
+  # While KeepingYouAwake is on (it runs a child `caffeinate`), also block
+  # lid-close sleep via `pmset disablesleep 1`; restore it when it's off.
+  launchd.daemons.kya-lid-sleep = {
+    script = ''
+      want=0
+      if kya=$(/usr/bin/pgrep -x KeepingYouAwake) && /usr/bin/pgrep -P "$kya" -x caffeinate >/dev/null; then
+        want=1
+      fi
+      have=$(/usr/bin/pmset -g | /usr/bin/awk '/SleepDisabled/ {print $2}')
+      [ "$want" = "''${have:-0}" ] || /usr/bin/pmset -a disablesleep "$want"
+    '';
+    serviceConfig = {
+      StartInterval = 5;
+      RunAtLoad = true;
+    };
   };
 
   system.defaults = {
@@ -47,7 +68,7 @@
       wvous-br-corner = 1;
       persistent-apps = [
         "/Applications/Google Chrome.app"
-        "/Applications/cmux.app"
+        "/Applications/Rex.app"
         "/System/Applications/Messages.app"
       ];
     };
@@ -61,6 +82,34 @@
       "com.apple.trackpad.scaling" = 3.0;
     };
     CustomUserPreferences = {
+      "com.superlogical.rex" = {
+        SUAutomaticallyUpdate = true;
+        SUEnableAutomaticChecks = true;
+        SUScheduledCheckInterval = 86400.0;
+        "Workspace.activityGrouping" = "priority";
+        "Workspace.darkThemeID" = "merino-dark";
+        "Workspace.hiddenChromeButtons" = [
+          "commandPalette"
+          "newTab"
+        ];
+        "Workspace.interfaceStyle" = "blendTheme";
+        "Workspace.lightThemeID" = "merino-light";
+        "Workspace.sidebarPosition" = "left";
+        "Workspace.tabIconTintMode" = "off";
+        "Workspace.tabStyle" = "vertical";
+        "Workspace.hiddenPaneButtons" = [ "close" "float" "minimize" "splitDown" "splitRight" "zoom" ];
+        "Workspace.paneDensity" = "comfortable";
+        "Workspace.paneHeaderVisibility" = "always";
+        "Workspace.shellIconTheme" = "default";
+        "Workspace.showsActivePaneBorder" = true;
+        "Workspace.showsPaneHeaders" = true;
+        "Workspace.tabsFillAvailableSpace" = false;
+        "Workspace.toolbarBehavior" = "alwaysShow";
+        "rex.agents.names-sessions" = false;
+        "rex.server.automatic-restart-enabled" = true;
+        "rex.server.block-plugin-reload-enabled" = false;
+        "rex.server.run-mode" = "bundled";
+      };
       "com.google.Chrome" = {
         # Disables Chrome's built-in password manager
         # and force-installs the 1Password browser extension.
@@ -99,11 +148,11 @@
   homebrew = {
     enable = true;
     onActivation = {
+      autoUpdate = true;
       cleanup = "uninstall";
       upgrade = true;
     };
     taps = [
-      "manaflow-ai/cmux"
       "wontaeyang/hrm"
     ];
     brews = [
@@ -114,10 +163,11 @@
       "watchexec"
     ];
     casks = [
+      "rex-app"
+      "codex"
       "openscad"
       "bambu-studio"
       "surfshark"
-      "manaflow-ai/cmux/cmux"
       "1password"
       "claude"
       "docker"
@@ -132,6 +182,7 @@
       "epic-games"
       "discord"
       "slack"
+      "chatgpt"
     ];
   };
 

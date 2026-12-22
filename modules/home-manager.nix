@@ -57,7 +57,6 @@
     fzf
     zoxide
     lazygit
-    codex
     _1password-cli
     (pkgs.writeShellScriptBin "nup" ''
       set -euo pipefail

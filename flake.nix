@@ -7,7 +7,6 @@
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
-    claude-code.url = "github:sadjow/claude-code-nix";
     rust-overlay.url = "github:oxalica/rust-overlay";
     rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
     nix-homebrew.url = "github:zhaofengli/nix-homebrew";
@@ -19,7 +18,6 @@
       nixpkgs,
       nix-darwin,
       home-manager,
-      claude-code,
       rust-overlay,
       nix-homebrew,
       ...
@@ -36,7 +34,6 @@
         modules = [
           {
             nixpkgs.overlays = [
-              claude-code.overlays.default
               rust-overlay.overlays.default
             ];
           }
@@ -62,11 +59,9 @@
                 ./modules/programs/shell.nix
                 ./modules/programs/editor.nix
                 ./modules/programs/development.nix
-                ./modules/programs/claude-code.nix
-                ./modules/programs/claude-tmux-bridge.nix
                 ./modules/programs/aerospace.nix
-                ./modules/programs/cmux.nix
                 ./modules/programs/ghostty.nix
+                ./modules/programs/rex.nix
                 ./modules/programs/karabiner.nix
 
                 ./modules/programs/hrm.nix

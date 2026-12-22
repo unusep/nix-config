@@ -11,9 +11,7 @@
       ls = "eza --icons";
       ll = "eza -l --icons --git -a";
       v = "nvim";
-      cc = "claude";
-      nix-up = "nix flake update --flake ~/nix-config && sudo HOSTNAME=$(scutil --get LocalHostName) darwin-rebuild switch --flake ~/nix-config --impure";
-      nup = "nix-up";
+      nix-up = "nup";
     };
     initContent = ''
       bindkey -v

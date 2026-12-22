@@ -13,7 +13,7 @@
 
       on-window-detected = [
         {
-          "if".app-id = "com.cmuxterm.app";
+          "if".app-id = "com.superlogical.rex";
           run = "move-node-to-workspace T";
         }
         {
@@ -31,6 +31,10 @@
         {
           "if".app-id = "com.obsproject.obs-studio";
           run = "move-node-to-workspace O";
+        }
+        {
+          "if".app-id = "com.anthropic.claudefordesktop";
+          run = "move-node-to-workspace C";
         }
         {
           "if".app-id = "com.hnc.Discord";
