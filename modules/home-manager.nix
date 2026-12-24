@@ -324,6 +324,11 @@
       nix flake update
       sudo HOSTNAME="$host" /run/current-system/sw/bin/darwin-rebuild switch --flake "path:$flake_dir" --impure
 
+      # Auto-upgrade CLI Homebrew formulae without touching casks that may prompt for sudo.
+      if [ -x /opt/homebrew/bin/brew ]; then
+        /opt/homebrew/bin/brew upgrade --formula </dev/null
+      fi
+
       branch="$(git rev-parse --abbrev-ref HEAD)"
       if [ "$branch" != "master" ]; then
         echo "Build succeeded, but current branch is '$branch' (expected 'master'); skipping auto-commit/push." >&2

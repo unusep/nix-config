@@ -149,7 +149,9 @@
     onActivation = {
       autoUpdate = true;
       cleanup = "uninstall";
-      upgrade = true;
+      # Keep cask upgrades off so sudo-requiring casks (e.g. docker-desktop)
+      # never block unattended rebuilds; CLI formulae are upgraded by `nup`.
+      upgrade = false;
     };
     taps = [
       "wontaeyang/hrm"
