@@ -12,20 +12,37 @@
       "WebSearch",
       "Read(~/.cargo/**)",
       "Read(~/.rustup/**)",
-      "Read(**/node_modules/**)"
+      "Read(**/node_modules/**)",
+      "Bash",
+      "Read",
+      "Edit",
+      "Write"
     ],
-    "defaultMode": "default"
+    "defaultMode": "auto"
   },
   "enabledPlugins": {
-    "cmux@local": true,
     "lua-lsp@claude-plugins-official": true,
     "pyright-lsp@claude-plugins-official": true,
     "typescript-lsp@claude-plugins-official": true
   },
+  "outputStyle": "Concise",
   "promptSuggestionEnabled": false,
   "theme": "dark-daltonized",
   "editorMode": "vim",
-  "voiceEnabled": true,
   "agentPushNotifEnabled": true,
-  "outputStyle": "Concise"
+  "voiceEnabled": true,
+  "switchModelsOnFlag": true,
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'rex __internal session-start --agent claude 2>/dev/null || true'",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
 }

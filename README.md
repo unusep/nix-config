@@ -1,67 +1,28 @@
-# Deshun's dotfiles
+# nix-config
 
-My macOS configuration using nix-darwin, Home Manager, and LazyVim.
+Deshun's macOS configuration managed with nix-darwin and Home Manager.
 
-## Quick Setup
-
-### 1. Install Nix (if not already installed)
-```bash
-curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
-```
-
-### 2. Clone and apply the configuration
-```bash
-git clone https://github.com/unusep/dotfiles.git ~/nix-config
-cd ~/nix-config
-HOSTNAME=$(hostname) sudo -E nix run nix-darwin -- switch --flake . --impure
-```
-
-### 3. Install Neovim plugins
-```bash
-# LazyVim will auto-install on first launch, but you can trigger it manually:
-nvim --headless "+Lazy! sync" +qa
-```
-
-## What's Included
-
-- **nix/** - Nix Darwin configuration with Home Manager
-  - System packages and Homebrew casks
-  - Window manager (Aerospace)
-  - Terminal multiplexer (Zellij)
-  - Keyboard remapping (Karabiner)
-  - Shell configuration (Zsh)
-
-- **nix/nvim/** - Neovim configuration
-  - LazyVim starter with custom plugins
-  - LSP setup with Mason
-  - Language support: Rust, TypeScript, Python, Go
-
-## Manual Setup Items (not in git)
-
-These are excluded for security/privacy reasons:
-- `.claude/settings.local.json` - Claude Code editor settings
-- `raycast/` - Raycast AI scripts (may contain API keys)
-
-Copy these manually if needed.
-
-## Restore on a New Mac
+## Apply Changes
 
 ```bash
-# 1. Install Nix
-curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
+# Update flake inputs, rebuild, then commit & push to master
+nup
 
-# 2. Clone this config
-git clone https://github.com/unusep/dotfiles.git ~/nix-config
-
-# 3. Apply the configuration (requires sudo)
-cd ~/nix-config && HOSTNAME=$(hostname) sudo -E nix run nix-darwin -- switch --flake . --impure
-
-# 4. Reload shell
-exec $SHELL
+# Rebuild without updating flake inputs
+sudo HOSTNAME="$(scutil --get LocalHostName)" /run/current-system/sw/bin/darwin-rebuild switch --flake "path:$HOME/nix-config" --impure
 ```
+
+## Layout
+
+- `flake.nix` / `flake.lock` - Flake entry point and pinned inputs
+- `modules/system.nix` - macOS defaults, system packages, Homebrew brews/casks, sudoers, and launchd daemons
+- `modules/home-manager.nix` - Home Manager packages, Hermes helper/tailscale agents, daily flake update, and `nup`
+- `modules/programs/` - Per-app configs (AeroSpace, Rex, Karabiner, HRM, Zsh, Git, GitHub CLI, Neovim, dev tooling)
+- `rex/` - Rex Lua configuration and helper script
+- `nvim/` - LazyVim configuration
 
 ## Notes
 
-- The `flake.lock` file pins exact dependency versions for reproducibility
-- Some configs (Karabiner, Zellij, Aerospace) are defined in `nix/flake.nix` as Nix modules
-- Neovim plugins are managed by LazyVim/lazy.nvim (not committed to git)
+- All changes go directly on `master` and are pushed to `origin/master` after a successful rebuild.
+- `.claude/settings.json` is symlinked from `~/.claude/settings.json` (mutable symlink).
+- `.claude/settings.local.json`, `raycast/`, and `gh/hosts.yml` are gitignored for local/private state.

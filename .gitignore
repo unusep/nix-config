@@ -11,7 +11,7 @@ nvim/.netrwhist
 # Node/npm
 node_modules/
 *.lock
-!nix/flake.lock
+!flake.lock
 package-lock.json
 pnpm-lock.yaml
 
@@ -25,7 +25,7 @@ __pycache__/
 target/
 
 # Nix build output
-nix/result
+result
 
 # IDE
 .vscode/
@@ -56,6 +56,4 @@ karabiner/automatic_backups/
 # Nix-managed symlinks (actual config lives in flake)
 /git/
 gh/config.yml
-ghostty/
 karabiner/karabiner.json
-zellij/config.kdl

@@ -60,7 +60,6 @@
                 ./modules/programs/editor.nix
                 ./modules/programs/development.nix
                 ./modules/programs/aerospace.nix
-                ./modules/programs/ghostty.nix
                 ./modules/programs/rex.nix
                 ./modules/programs/karabiner.nix
 

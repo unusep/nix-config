@@ -21,7 +21,6 @@
     git
     curl
     aerospace
-    vscode
     defaultbrowser
     keepingyouawake
   ];
@@ -124,7 +123,7 @@
   security.pam.services.sudo_local.touchIdAuth = true;
 
   environment.etc."sudoers.d/darwin-rebuild".text = ''
-    ${user} ALL=(root) NOPASSWD: /run/current-system/sw/bin/darwin-rebuild, /usr/sbin/installer
+    ${user} ALL=(root) NOPASSWD: SETENV: /run/current-system/sw/bin/darwin-rebuild, /usr/sbin/installer
   '';
 
   system.activationScripts.preActivation.text = ''
@@ -156,7 +155,6 @@
       "wontaeyang/hrm"
     ];
     brews = [
-      "direnv"
       # Homebrew provides a bottle; the nixpkgs watchman package builds a
       # large Facebook C++ stack from source on Darwin.
       "watchman"
@@ -165,16 +163,14 @@
     casks = [
       "rex-app"
       "codex"
-      "openscad"
       "bambu-studio"
-      "surfshark"
       "1password"
       "claude"
-      "docker"
+      "docker-desktop"
       "google-chrome"
       "wontaeyang/hrm/hrm"
       "karabiner-elements"
-      "ollama"
+      "ollama-app"
       "raycast"
       "zoom"
       "obs"
@@ -183,6 +179,7 @@
       "discord"
       "slack"
       "chatgpt"
+      "google-gemini"
     ];
   };
 

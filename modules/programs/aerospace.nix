@@ -37,6 +37,10 @@
           run = "move-node-to-workspace C";
         }
         {
+          "if".app-id = "com.google.antigravity";
+          run = "move-node-to-workspace C";
+        }
+        {
           "if".app-id = "com.hnc.Discord";
           run = "move-node-to-workspace D";
         }
