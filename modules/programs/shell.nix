@@ -1,6 +1,8 @@
-{ ... }: {
+{ pkgs, ... }: {
   programs.zsh = {
     enable = true;
+    # Use macOS's built-in /bin/zsh instead of installing a duplicate Nix zsh.
+    package = pkgs.emptyDirectory;
     enableCompletion = true;
     oh-my-zsh = {
       enable = true;
