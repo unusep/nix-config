@@ -147,12 +147,14 @@ fn spawn_imessage_watch(dirty: Arc<Mutex<BTreeSet<String>>>, stop: Arc<AtomicBoo
             let imsg = crate::sources::imsg_path();
             let res = Command::new(&imsg)
                 .args(["watch", "--json", "--debounce", "500ms"])
+                .stdin(Stdio::null())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
+                .stderr(Stdio::piped())
                 .spawn();
             match res {
                 Ok(mut child) => {
                     log_msg("imsg watch started");
+                    let mut exit_reason = String::new();
                     if let Some(mut stdout) = child.stdout.take() {
                         let fd = stdout.as_raw_fd();
                         let mut buf = [0u8; 65536];
@@ -164,13 +166,25 @@ fn spawn_imessage_watch(dirty: Arc<Mutex<BTreeSet<String>>>, stop: Arc<AtomicBoo
                             };
                             let pr = unsafe { libc::poll(&mut pfd, 1, 2000) };
                             if pr < 0 {
+                                let err = std::io::Error::last_os_error();
+                                if err.kind() == std::io::ErrorKind::Interrupted {
+                                    continue;
+                                }
+                                exit_reason = format!("poll err: {err}");
                                 break;
                             }
                             if pr == 0 {
                                 continue;
                             }
                             match stdout.read(&mut buf) {
-                                Ok(0) | Err(_) => break,
+                                Ok(0) => {
+                                    exit_reason = format!("stdout EOF (revents={:#x})", pfd.revents);
+                                    break;
+                                }
+                                Err(e) => {
+                                    exit_reason = format!("stdout err: {e}");
+                                    break;
+                                }
                                 Ok(_) => {
                                     dirty.lock().unwrap().insert("iMessage".to_string());
                                 }
@@ -178,7 +192,17 @@ fn spawn_imessage_watch(dirty: Arc<Mutex<BTreeSet<String>>>, stop: Arc<AtomicBoo
                         }
                     }
                     let _ = child.kill();
-                    let _ = child.wait();
+                    let status = child.wait().ok();
+                    let mut err_txt = String::new();
+                    if let Some(mut stderr) = child.stderr.take() {
+                        let _ = stderr.read_to_string(&mut err_txt);
+                    }
+                    let err_summary: String = err_txt.lines().take(3).collect::<Vec<_>>().join(" | ");
+                    if !stop.load(Ordering::SeqCst) {
+                        log_msg(&format!(
+                            "imsg watch exited ({exit_reason}, status={status:?}, stderr={err_summary:?})"
+                        ));
+                    }
                 }
                 Err(e) => {
                     log_msg(&format!("imessage unavailable {e}"));
