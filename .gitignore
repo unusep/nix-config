@@ -12,6 +12,7 @@ nvim/.netrwhist
 node_modules/
 *.lock
 !flake.lock
+!pkgs/calendar-manager/Cargo.lock
 package-lock.json
 pnpm-lock.yaml
 
