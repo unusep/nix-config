@@ -1,4 +1,5 @@
 {
+  config,
   pkgs,
   user,
   self,
@@ -6,6 +7,29 @@
 }:
 {
   system.primaryUser = user;
+
+  # Stop nix-darwin from installing /run/current-system/sw/bin/zsh so macOS's
+  # /bin/zsh is the only zsh on PATH (avoids macOS sandbox-exec failures).
+  # Keep /etc/zshenv so Nix paths and environment variables still load for zsh.
+  programs.zsh.enable = false;
+  environment.etc."zshenv".text = ''
+    if [ -n "''${__ETC_ZSHENV_SOURCED-}" ]; then return; fi
+    __ETC_ZSHENV_SOURCED=1
+
+    if [[ -o rcs && -o global_rcs ]]; then
+      if [ -z "''${__NIX_DARWIN_SET_ENVIRONMENT_DONE-}" ]; then
+        . ${config.system.build.setEnvironment}
+      fi
+
+      for p in ''${(z)NIX_PROFILES}; do
+        fpath=($p/share/zsh/site-functions $p/share/zsh/$ZSH_VERSION/functions $p/share/zsh/vendor-completions $fpath)
+      done
+    fi
+
+    if test -f /etc/zshenv.local; then
+      source /etc/zshenv.local
+    fi
+  '';
 
   nix.settings.experimental-features = "nix-command flakes";
   nix.enable = false; # required when using Determinate Nix installer
