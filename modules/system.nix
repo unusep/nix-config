@@ -178,13 +178,14 @@
       upgrade = false;
     };
     taps = [
-      "wontaeyang/hrm"
+      "artemnovichkov/tap"
     ];
     brews = [
       # Homebrew provides a bottle; the nixpkgs watchman package builds a
       # large Facebook C++ stack from source on Darwin.
       "watchman"
       "watchexec"
+      "artemnovichkov/tap/hinge"
     ];
     casks = [
       "rex-app"
@@ -194,7 +195,6 @@
       "claude"
       "docker-desktop"
       "google-chrome"
-      "wontaeyang/hrm/hrm"
       "karabiner-elements"
       "ollama-app"
       "raycast"
