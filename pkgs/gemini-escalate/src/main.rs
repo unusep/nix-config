@@ -89,6 +89,22 @@ fn cmd_multiturn() -> ExitCode {
     }
 }
 
+fn cmd_interleaved() -> ExitCode {
+    match eval::run_interleaved_benchmark() {
+        Ok(val) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&val).expect("serializable interleaved report")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("interleaved error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn cmd_stress() -> ExitCode {
     match eval::run_stress_benchmark() {
         Ok(val) => {
@@ -198,10 +214,11 @@ fn main() -> ExitCode {
         Some("clf-eval") => cmd_clf_eval(),
         Some("stress") => cmd_stress(),
         Some("multiturn") => cmd_multiturn(),
+        Some("interleaved") => cmd_interleaved(),
         Some("eval") => cmd_eval(&args[1..]),
         _ => {
             eprintln!(
-                "usage: gemini-escalate <guard|route|route-schema|schema|clf-eval|compare3|stress|multiturn|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
+                "usage: gemini-escalate <guard|route|route-schema|schema|clf-eval|compare3|stress|multiturn|interleaved|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
             );
             ExitCode::from(64)
         }
