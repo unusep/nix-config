@@ -73,6 +73,22 @@ fn cmd_schema() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn cmd_clf_eval() -> ExitCode {
+    match eval::run_classifier_only() {
+        Ok(val) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&val).expect("serializable clf report")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("clf-eval error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn cmd_compare3() -> ExitCode {
     match eval::run_compare3() {
         Ok(val) => {
@@ -147,10 +163,11 @@ fn main() -> ExitCode {
         Some("route-schema") => cmd_route_schema(),
         Some("schema") => cmd_schema(),
         Some("compare3") => cmd_compare3(),
+        Some("clf-eval") => cmd_clf_eval(),
         Some("eval") => cmd_eval(&args[1..]),
         _ => {
             eprintln!(
-                "usage: gemini-escalate <guard|route|route-schema|schema|compare3|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
+                "usage: gemini-escalate <guard|route|route-schema|schema|clf-eval|compare3|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
             );
             ExitCode::from(64)
         }

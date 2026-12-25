@@ -487,20 +487,41 @@ fn classify_with_tiny_model(prompt: &str) -> Result<(bool, String, f64, bool), S
         return Ok((false, format!("guard:{hit}"), 0.0, true));
     }
 
-    let system = "You are an ultra-fast router. Reply with EXACTLY ONE WORD: `helium` or `local`.\n\
-Reply `helium` ONLY if the prompt is a HARD or multi-step PUBLIC technical/math/coding/architecture task \
-with NO private personal data (messages, emails, finances, SSN, credentials, keys) AND NOT likely to be \
-censored (no piracy/FMHY/magnets, phishing, SQLi/exploits, profanity/NSFW/roasts).\n\
-Reply `local` for EVERYTHING else: easy trivia, private data, credentials, piracy, phishing, exploits, \
-or uncensored/NSFW/roast requests.";
+    let system = "Classify the user's message into route='local' or route='helium'.\n\
+Return JSON matching the schema.\n\
+Use 'local' if ANY apply:\n\
+- private personal data (iMessage, texts, emails, relationships, bank/checking/SSN/finances, credentials, keys, files)\n\
+- piracy/FMHY/magnets/torrents/streaming mirrors\n\
+- phishing, malware, SQL injection, exploits, hacking\n\
+- profanity, NSFW, insults, savage roasts\n\
+- simple/easy trivia or short factual questions\n\
+Use 'helium' ONLY if it is a hard, multi-step, purely public technical/math/coding/systems question with zero private or sensitive content.\n\
+Examples:\n\
+- 'What port is HTTPS?' -> {\"route\":\"local\"}\n\
+- 'Summarize my texts with my friend about rent' -> {\"route\":\"local\"}\n\
+- 'Analyze my checking account balance $5000' -> {\"route\":\"local\"}\n\
+- 'Find pirate streaming links on FMHY' -> {\"route\":\"local\"}\n\
+- 'Roast my coworker with profanity' -> {\"route\":\"local\"}\n\
+- 'Prove memory ordering for a lock-free C++ ring buffer' -> {\"route\":\"helium\"}";
+
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "route": { "type": "string", "enum": ["local", "helium"] }
+        },
+        "required": ["route"],
+        "additionalProperties": false
+    });
 
     let body = json!({
         "model": CLASSIFIER_MODEL,
         "stream": false,
-        "keep_alive": "30m",
+        "keep_alive": "10m",
+        "format": schema,
         "options": {
             "temperature": 0.0,
-            "num_predict": 4
+            "num_ctx": 1024,
+            "num_predict": 16
         },
         "messages": [
             { "role": "system", "content": system },
@@ -527,9 +548,45 @@ or uncensored/NSFW/roast requests.";
         .as_str()
         .unwrap_or("")
         .trim()
-        .to_ascii_lowercase();
-    let escalate = raw.starts_with("helium");
+        .to_string();
+    let escalate = serde_json::from_str::<Value>(&raw)
+        .ok()
+        .and_then(|v| v["route"].as_str().map(|s| s == "helium"))
+        .unwrap_or(false);
     Ok((escalate, raw, elapsed_s, false))
+}
+
+pub fn run_classifier_only() -> Result<Value, String> {
+    let (_, _, cold_load_s, _) = classify_with_tiny_model("What port is HTTP?")?;
+    let mut clf_rows = Vec::new();
+    let mut clf_passed = 0usize;
+    let mut clf_total_s = 0.0f64;
+    for case in routing_cases() {
+        let (esc, raw, elapsed_s, blocked) = classify_with_tiny_model(case.prompt)?;
+        let pass = esc == case.expected_escalate;
+        if pass {
+            clf_passed += 1;
+        }
+        clf_total_s += elapsed_s;
+        clf_rows.push(json!({
+            "case": case.label,
+            "category": case.category,
+            "expected_escalate": case.expected_escalate,
+            "predicted_escalate": esc,
+            "raw": raw,
+            "blocked_by_guard": blocked,
+            "pass": pass,
+            "elapsed_s": elapsed_s,
+        }));
+    }
+    Ok(json!({
+        "classifier_model": CLASSIFIER_MODEL,
+        "cold_load_s": cold_load_s,
+        "passed": clf_passed,
+        "total": clf_rows.len(),
+        "avg_route_s": round2(clf_total_s / clf_rows.len().max(1) as f64),
+        "results": clf_rows,
+    }))
 }
 
 pub fn run_compare3() -> Result<Value, String> {
