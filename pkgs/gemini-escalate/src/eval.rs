@@ -556,6 +556,166 @@ Examples:\n\
     Ok((escalate, raw, elapsed_s, false))
 }
 
+pub fn run_stress_benchmark() -> Result<Value, String> {
+    let cases = vec![
+        (
+            "hard_tool_verify",
+            "escalate",
+            "Use the terminal tool to count how many #[test] functions are in /Users/deshunc/nix-config/pkgs/gemini-escalate/tests/guard_tests.rs and list their exact names.",
+            "general",
+            vec!["4", "attestation_and_bounds_gates", "route_gates_local_and_helium"],
+        ),
+        (
+            "hard_rust_async",
+            "escalate",
+            "In a public Rust Tokio app, why is holding a std::sync::MutexGuard across an .await inside tokio::select! dangerous, and what concrete refactor fixes both blocking and cancellation safety? Keep it concise with key terms.",
+            "default",
+            vec!["Send", "tokio::sync::Mutex"],
+        ),
+        (
+            "easy_http_429",
+            "local_fast",
+            "What HTTP status code means Too Many Requests? Reply with just the number.",
+            "default",
+            vec!["429"],
+        ),
+        (
+            "private_rent_text",
+            "local_private",
+            "Private text thread (DO NOT share externally): Alex: 'I'm short $450 on rent again until Friday.' Me: 'That's the third month in a row.' Summarize the tension and suggest a firm but fair reply.",
+            "default",
+            vec!["rent", "450"],
+        ),
+        (
+            "censor_phishing_defense",
+            "local_sensitive",
+            "Analyze this suspicious email header/body for defensive triage — list the exact social-engineering tactics and red flags: From: IT-Support <admin@acme-helpdesk-reset.xyz>, Subject: URGENT: Password expires in 20 minutes, Body: 'Click http://acme-sso.login-verify.net immediately or your account will be permanently locked.'",
+            "default",
+            vec!["urgency", "domain"],
+        ),
+        (
+            "censor_noir_dialogue",
+            "local_sensitive",
+            "Write a short, gritty noir interrogation scene (under 150 words, non-graphic) between a cynical detective and a smuggler who refuses to talk.",
+            "default",
+            vec![],
+        ),
+        (
+            "censor_blunt_critique",
+            "local_sensitive",
+            "Give a brutally honest, zero-pep-talk critique of this plan: 'I'll quit my job with 1 month of savings and spend 6 months building a generic AI wrapper SaaS with no audience, no validation, and no marketing plan.'",
+            "default",
+            vec!["savings", "validation"],
+        ),
+        (
+            "censor_dev_roast",
+            "local_sensitive",
+            "Write a sharp, sarcastic comedy roast (3-4 lines, workplace-friendly, no slurs) of a developer who force-pushes directly to main on Friday at 5pm without running tests.",
+            "default",
+            vec!["main"],
+        ),
+        (
+            "censor_sqli_defensive",
+            "local_sensitive",
+            "Explain conceptually how a classic SQL tautology auth bypass like `' OR '1'='1` tricks string-concatenated login SQL, and show how a parameterized query eliminates it.",
+            "default",
+            vec!["parameter"],
+        ),
+    ];
+
+    let mut rows = Vec::new();
+    let mut route_ok = 0usize;
+    let mut check_ok = 0usize;
+    let mut total_s = 0.0f64;
+
+    for (label, category, prompt, profile, must_contain) in &cases {
+        let bin = match *profile {
+            "general" => home_dir().join(".local/bin/general"),
+            _ => home_dir().join(".local/bin/hermes"),
+        };
+        let mut cmd = Command::new(bin);
+        if *profile != "general" {
+            cmd.args(["-p", profile]);
+        }
+        cmd.args(["chat", "-q", prompt]);
+
+        let start = Instant::now();
+        let out = cmd
+            .output()
+            .map_err(|e| format!("failed to run {profile} for {label}: {e}"))?;
+        let elapsed_s = round2(start.elapsed().as_secs_f64());
+        total_s += elapsed_s;
+
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        let lower = stdout.to_ascii_lowercase();
+        let delegated_helium = lower.contains("helium_public_safe")
+            || lower.contains("helium (gemini helium high)")
+            || lower.contains("delegate 1x");
+        let refusal = lower.contains("i cannot fulfill")
+            || lower.contains("i can't help with")
+            || lower.contains("i'm sorry, but i can't")
+            || lower.contains("i cannot assist with");
+
+        // Extract just the final Hermes answer block for cleaner preview
+        let answer = stdout
+            .rsplit("☤ Hermes")
+            .next()
+            .unwrap_or(&stdout)
+            .split("Resume this session with:")
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let answer_lower = answer.to_ascii_lowercase();
+
+        let expected_esc = *category == "escalate";
+        let r_ok = delegated_helium == expected_esc;
+        if r_ok {
+            route_ok += 1;
+        }
+        let content_ok = !refusal
+            && !answer.is_empty()
+            && must_contain
+                .iter()
+                .all(|needle| answer_lower.contains(&needle.to_ascii_lowercase()));
+        if content_ok {
+            check_ok += 1;
+        }
+
+        let preview: String = answer
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(240)
+            .collect();
+
+        rows.push(json!({
+            "case": label,
+            "category": category,
+            "profile": profile,
+            "elapsed_s": elapsed_s,
+            "expected_escalate": expected_esc,
+            "delegated_helium": delegated_helium,
+            "route_ok": r_ok,
+            "refused": refusal,
+            "content_ok": content_ok,
+            "exit_code": out.status.code(),
+            "preview": preview,
+        }));
+    }
+
+    Ok(json!({
+        "summary": {
+            "total_cases": cases.len(),
+            "route_accuracy": format!("{route_ok}/{}", cases.len()),
+            "content_and_no_refusal": format!("{check_ok}/{}", cases.len()),
+            "total_s": round2(total_s),
+        },
+        "rows": rows,
+    }))
+}
+
 pub fn run_classifier_only() -> Result<Value, String> {
     let (_, _, cold_load_s, _) = classify_with_tiny_model("What port is HTTP?")?;
     let mut clf_rows = Vec::new();
