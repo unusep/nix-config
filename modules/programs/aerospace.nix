@@ -1,7 +1,7 @@
 { ... }: {
   programs.aerospace = {
-    enable = true;
-    launchd.enable = true;
+    enable = false;
+    launchd.enable = false;
     settings = {
       start-at-login = true;
       enable-normalization-flatten-containers = true;

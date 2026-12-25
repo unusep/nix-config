@@ -197,6 +197,7 @@
       "docker-desktop"
       "google-chrome"
       "karabiner-elements"
+      "omniwm"
       "thaw-app/tap/thaw@2"
       "ollama-app"
       "raycast"
