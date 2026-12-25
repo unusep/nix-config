@@ -73,6 +73,22 @@ fn cmd_schema() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn cmd_multiturn() -> ExitCode {
+    match eval::run_multiturn_benchmark() {
+        Ok(val) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&val).expect("serializable multiturn report")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("multiturn error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn cmd_stress() -> ExitCode {
     match eval::run_stress_benchmark() {
         Ok(val) => {
@@ -181,10 +197,11 @@ fn main() -> ExitCode {
         Some("compare3") => cmd_compare3(),
         Some("clf-eval") => cmd_clf_eval(),
         Some("stress") => cmd_stress(),
+        Some("multiturn") => cmd_multiturn(),
         Some("eval") => cmd_eval(&args[1..]),
         _ => {
             eprintln!(
-                "usage: gemini-escalate <guard|route|route-schema|schema|clf-eval|compare3|stress|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
+                "usage: gemini-escalate <guard|route|route-schema|schema|clf-eval|compare3|stress|multiturn|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
             );
             ExitCode::from(64)
         }
