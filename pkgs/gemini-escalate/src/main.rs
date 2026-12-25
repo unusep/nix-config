@@ -2,31 +2,6 @@ use gemini_escalate::{eval, guard};
 use std::io::{self, Read};
 use std::process::ExitCode;
 
-fn cmd_guard() -> ExitCode {
-    let mut buf = String::new();
-    if let Err(e) = io::stdin().read_to_string(&mut buf) {
-        eprintln!("failed to read stdin: {e}");
-        return ExitCode::from(2);
-    }
-    let input: guard::GuardInput = match serde_json::from_str(&buf) {
-        Ok(v) => v,
-        Err(e) => {
-            let out = serde_json::json!({
-                "allowed": false,
-                "error": format!("Refused: malformed guard input ({e}).")
-            });
-            println!("{out}");
-            return ExitCode::SUCCESS;
-        }
-    };
-    let result = guard::check(&input);
-    println!(
-        "{}",
-        serde_json::to_string(&result).expect("serializable guard result")
-    );
-    ExitCode::SUCCESS
-}
-
 fn cmd_route() -> ExitCode {
     let mut buf = String::new();
     if let Err(e) = io::stdin().read_to_string(&mut buf) {
@@ -61,14 +36,6 @@ fn cmd_route_schema() -> ExitCode {
     println!(
         "{}",
         serde_json::to_string_pretty(&out).expect("serializable route schema")
-    );
-    ExitCode::SUCCESS
-}
-
-fn cmd_schema() -> ExitCode {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&guard::tool_schema()).expect("serializable schema")
     );
     ExitCode::SUCCESS
 }
@@ -116,38 +83,6 @@ fn cmd_stress() -> ExitCode {
         }
         Err(e) => {
             eprintln!("stress error: {e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn cmd_clf_eval() -> ExitCode {
-    match eval::run_classifier_only() {
-        Ok(val) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&val).expect("serializable clf report")
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("clf-eval error: {e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn cmd_compare3() -> ExitCode {
-    match eval::run_compare3() {
-        Ok(val) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&val).expect("serializable compare3 report")
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("compare3 error: {e}");
             ExitCode::FAILURE
         }
     }
@@ -206,19 +141,15 @@ fn cmd_eval(args: &[String]) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("guard") => cmd_guard(),
         Some("route") => cmd_route(),
         Some("route-schema") => cmd_route_schema(),
-        Some("schema") => cmd_schema(),
-        Some("compare3") => cmd_compare3(),
-        Some("clf-eval") => cmd_clf_eval(),
         Some("stress") => cmd_stress(),
         Some("multiturn") => cmd_multiturn(),
         Some("interleaved") => cmd_interleaved(),
         Some("eval") => cmd_eval(&args[1..]),
         _ => {
             eprintln!(
-                "usage: gemini-escalate <guard|route|route-schema|schema|clf-eval|compare3|stress|multiturn|interleaved|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
+                "usage: gemini-escalate <route|route-schema|stress|multiturn|interleaved|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
             );
             ExitCode::from(64)
         }

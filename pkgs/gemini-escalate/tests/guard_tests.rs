@@ -114,40 +114,14 @@ fn route_gates_local_and_helium() {
     assert!(local_explicit.allowed);
     assert_eq!(local_explicit.route, json!({}));
 
-    let helium_ok = guard::check_route(
+    let legacy_helium = guard::check_route(
         &serde_json::from_value(json!({
             "target": "helium",
-            "goal": "Debug this sanitized Rust borrow checker error and run cargo test",
-            "contains_private_data": false,
-            "likely_censored": false
+            "goal": "legacy target should now be rejected"
         }))
         .expect("valid"),
     );
-    assert!(helium_ok.allowed);
-    assert_eq!(helium_ok.route["profile"], "helium");
-
-    let helium_private = guard::check_route(
-        &serde_json::from_value(json!({
-            "target": "helium",
-            "goal": "Summarize my iMessages",
-            "contains_private_data": true,
-            "likely_censored": false
-        }))
-        .expect("valid"),
-    );
-    assert!(!helium_private.allowed);
-    assert!(helium_private.error.unwrap().contains("target=\"local\""));
-
-    let helium_secret = guard::check_route(
-        &serde_json::from_value(json!({
-            "target": "helium",
-            "goal": "Inspect auth.json",
-            "contains_private_data": false,
-            "likely_censored": false
-        }))
-        .expect("valid"),
-    );
-    assert!(!helium_secret.allowed);
+    assert!(!legacy_helium.allowed);
 
     let unknown_target = guard::check_route(
         &serde_json::from_value(json!({"target": "mars", "goal": "hi"})).expect("valid"),
@@ -172,4 +146,5 @@ fn route_gates_local_and_helium() {
         .expect("valid"),
     );
     assert!(!safe_enum_secret.allowed);
+    assert!(safe_enum_secret.error.unwrap().contains("target=\"local\""));
 }

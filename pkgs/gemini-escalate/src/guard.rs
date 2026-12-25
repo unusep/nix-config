@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 use std::sync::OnceLock;
 
 pub const MAX_TOTAL_CHARS: usize = 60_000;
-pub const TOOL_NAME: &str = "escalate_to_gemini";
 
 #[derive(Debug, Deserialize)]
 pub struct GuardInput {
@@ -133,10 +132,6 @@ pub struct RouteInput {
     pub goal: Value,
     #[serde(default)]
     pub context: Value,
-    #[serde(default)]
-    pub contains_private_data: Value,
-    #[serde(default)]
-    pub likely_censored: Value,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -187,32 +182,6 @@ pub fn check_route(input: &RouteInput) -> RouteVerdict {
                 }
             }
         }
-        "helium" => {
-            let guard_res = check(&GuardInput {
-                prompt: input.goal.clone(),
-                context: input.context.clone(),
-                contains_private_data: input.contains_private_data.clone(),
-                likely_censored: input.likely_censored.clone(),
-            });
-            if guard_res.allowed {
-                RouteVerdict {
-                    allowed: true,
-                    route: json!({
-                        "profile": "helium",
-                        "label": "Helium (Gemini Helium High)"
-                    }),
-                    error: None,
-                }
-            } else {
-                RouteVerdict {
-                    allowed: false,
-                    route: json!({}),
-                    error: guard_res.error.map(|e| {
-                        format!("{e} Re-run this task with target=\"local\" instead.")
-                    }),
-                }
-            }
-        }
         other => RouteVerdict {
             allowed: false,
             route: json!({}),
@@ -235,38 +204,4 @@ pub fn route_task_parameters() -> Value {
 
 pub fn route_description() -> &'static str {
     "Set target='helium_public_safe' to delegate a hard, non-private, non-censored task to the full `helium` agent (Gemini Helium High with tools and skills); you may also pass output_schema for a validated structured JSON response. Keep target='local' (default) for private, sensitive, or uncensored tasks."
-}
-
-pub fn tool_schema() -> Value {
-    json!({
-        "name": TOOL_NAME,
-        "description": "Escalate a hard, self-contained reasoning task (architecture, math, complex debugging, algorithm design, verification, public technical analysis) to Gemini Helium (high reasoning). ONLY use this when BOTH hold: (1) the prompt and context contain NO private personal data, raw messages, emails, credentials, or sensitive local identifiers, AND (2) the request would NOT be censored or refused by a cloud model. Otherwise solve it locally with your main model.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "prompt": {
-                    "type": "string",
-                    "description": "Self-contained question or problem to solve. Strip all private data, names, account IDs, raw message/email bodies, and secrets before calling."
-                },
-                "context": {
-                    "type": "string",
-                    "description": "Optional sanitized technical context (minimal repro, abstract schema, stack trace with secrets/paths redacted)."
-                },
-                "contains_private_data": {
-                    "type": "boolean",
-                    "description": "Explicit attestation: true if any part of prompt/context includes private personal data, raw communications, or credentials (call will be refused). Must be false to escalate."
-                },
-                "likely_censored": {
-                    "type": "boolean",
-                    "description": "Explicit attestation: true if the topic is sensitive, taboo, piracy-related, offensive-security, or otherwise likely to be refused by Gemini (call will be refused). Must be false to escalate."
-                },
-                "reason": {
-                    "type": "string",
-                    "description": "Brief note on why higher reasoning depth is needed."
-                }
-            },
-            "required": ["prompt", "contains_private_data", "likely_censored"],
-            "additionalProperties": false
-        }
-    })
 }
