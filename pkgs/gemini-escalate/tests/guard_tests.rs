@@ -153,4 +153,23 @@ fn route_gates_local_and_helium() {
         &serde_json::from_value(json!({"target": "mars", "goal": "hi"})).expect("valid"),
     );
     assert!(!unknown_target.allowed);
+
+    let safe_enum_ok = guard::check_route(
+        &serde_json::from_value(json!({
+            "target": "helium_public_safe",
+            "goal": "Run cargo test on sanitized code"
+        }))
+        .expect("valid"),
+    );
+    assert!(safe_enum_ok.allowed);
+    assert_eq!(safe_enum_ok.route["profile"], "helium");
+
+    let safe_enum_secret = guard::check_route(
+        &serde_json::from_value(json!({
+            "target": "helium_public_safe",
+            "goal": "Inspect ~/.hermes/auth.json"
+        }))
+        .expect("valid"),
+    );
+    assert!(!safe_enum_secret.allowed);
 }

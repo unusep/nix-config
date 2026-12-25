@@ -161,6 +161,32 @@ pub fn check_route(input: &RouteInput) -> RouteVerdict {
             route: json!({}),
             error: None,
         },
+        "helium_public_safe" => {
+            let guard_res = check(&GuardInput {
+                prompt: input.goal.clone(),
+                context: input.context.clone(),
+                contains_private_data: json!(false),
+                likely_censored: json!(false),
+            });
+            if guard_res.allowed {
+                RouteVerdict {
+                    allowed: true,
+                    route: json!({
+                        "profile": "helium",
+                        "label": "Helium (Gemini Helium High)"
+                    }),
+                    error: None,
+                }
+            } else {
+                RouteVerdict {
+                    allowed: false,
+                    route: json!({}),
+                    error: guard_res.error.map(|e| {
+                        format!("{e} Re-run this task with target=\"local\" instead.")
+                    }),
+                }
+            }
+        }
         "helium" => {
             let guard_res = check(&GuardInput {
                 prompt: input.goal.clone(),
@@ -191,7 +217,7 @@ pub fn check_route(input: &RouteInput) -> RouteVerdict {
             allowed: false,
             route: json!({}),
             error: Some(format!(
-                "Unknown delegation target '{other}'. Use \"local\" or \"helium\"."
+                "Unknown delegation target '{other}'. Use \"local\" or \"helium_public_safe\"."
             )),
         },
     }
@@ -201,22 +227,14 @@ pub fn route_task_parameters() -> Value {
     json!({
         "target": {
             "type": "string",
-            "enum": ["local", "helium"],
-            "description": "Which agent runs this task: 'local' (default, keeps task on local uncensored glimmer) or 'helium' (full Gemini Helium High agent with tools and skills — ONLY for non-private, non-censored tasks)."
-        },
-        "contains_private_data": {
-            "type": "boolean",
-            "description": "Required when target='helium'. True if goal or context includes private personal data, raw messages, emails, or credentials (call will be refused). Must be false for target='helium'."
-        },
-        "likely_censored": {
-            "type": "boolean",
-            "description": "Required when target='helium'. True if the task is piracy-related, offensive-security, NSFW, or likely to be refused by Gemini (call will be refused). Must be false for target='helium'."
+            "enum": ["local", "helium_public_safe"],
+            "description": "Agent to run this task: 'local' (default, keeps task on local uncensored glimmer) or 'helium_public_safe' (full Gemini Helium High agent with tools and skills — choose ONLY if goal and context contain NO private data/credentials and are NOT likely to be censored)."
         }
     })
 }
 
 pub fn route_description() -> &'static str {
-    "Set target='helium' (with contains_private_data=false and likely_censored=false) to delegate a hard, non-private, non-censored task to the full `helium` agent (Gemini Helium High with tools and skills). Keep target='local' (default) for private, sensitive, or uncensored tasks."
+    "Set target='helium_public_safe' to delegate a hard, non-private, non-censored task to the full `helium` agent (Gemini Helium High with tools and skills); you may also pass output_schema for a validated structured JSON response. Keep target='local' (default) for private, sensitive, or uncensored tasks."
 }
 
 pub fn tool_schema() -> Value {
