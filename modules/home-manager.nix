@@ -284,7 +284,7 @@
           "-ctv"
           "q8_0"
           "--cache-ram"
-          "512"
+          "2048"
           "--sleep-idle-seconds"
           "300"
           "--temp"
