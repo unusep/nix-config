@@ -76,22 +76,6 @@
     };
   };
 
-  # Kanata runs as root so it can access Karabiner's VirtualHIDDevice root-only socket.
-  launchd.daemons.kanata = {
-    serviceConfig = {
-      Label = "com.local.kanata";
-      ProgramArguments = [
-        "/opt/homebrew/opt/kanata/bin/kanata"
-        "--cfg"
-        "/Users/${user}/.config/kanata/kanata.kbd"
-      ];
-      RunAtLoad = true;
-      KeepAlive = true;
-      StandardOutPath = "/var/log/kanata.out.log";
-      StandardErrorPath = "/var/log/kanata.err.log";
-    };
-  };
-
   system.defaults = {
     CustomUserPreferences."info.marcel-dierkes.KeepingYouAwake" = {
       "info.marcel-dierkes.KeepingYouAwake.ActivateOnLaunch" = true;
@@ -194,6 +178,7 @@
       upgrade = false;
     };
     taps = [
+      "wontaeyang/hrm"
       "artemnovichkov/tap"
       "thaw-app/tap"
     ];
@@ -202,7 +187,6 @@
       # large Facebook C++ stack from source on Darwin.
       "watchman"
       "watchexec"
-      "kanata"
       "artemnovichkov/tap/hinge"
     ];
     casks = [
@@ -213,7 +197,7 @@
       "claude"
       "docker-desktop"
       "google-chrome"
-      # Kept only to provide Karabiner-DriverKit-VirtualHIDDevice for Kanata.
+      "wontaeyang/hrm/hrm"
       "karabiner-elements"
       "omniwm"
       "thaw-app/tap/thaw@2"
