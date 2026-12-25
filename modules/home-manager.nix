@@ -317,6 +317,9 @@
         "/bin/sh"
         "-c"
         ''
+          if /usr/bin/pgrep -x "Beeper Desktop" >/dev/null; then
+            exit 0
+          fi
           /usr/bin/open -g -j -a "/Applications/Beeper Desktop.app"
           for _ in $(seq 1 30); do
             if /usr/bin/osascript -e 'tell application "System Events" to tell process "Beeper Desktop" to if exists window 1 then click button 1 of window 1' >/dev/null 2>&1; then
