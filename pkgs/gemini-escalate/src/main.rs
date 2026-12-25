@@ -1,0 +1,101 @@
+use gemini_escalate::{eval, guard};
+use std::io::{self, Read};
+use std::process::ExitCode;
+
+fn cmd_guard() -> ExitCode {
+    let mut buf = String::new();
+    if let Err(e) = io::stdin().read_to_string(&mut buf) {
+        eprintln!("failed to read stdin: {e}");
+        return ExitCode::from(2);
+    }
+    let input: guard::GuardInput = match serde_json::from_str(&buf) {
+        Ok(v) => v,
+        Err(e) => {
+            let out = serde_json::json!({
+                "allowed": false,
+                "error": format!("Refused: malformed guard input ({e}).")
+            });
+            println!("{out}");
+            return ExitCode::SUCCESS;
+        }
+    };
+    let result = guard::check(&input);
+    println!(
+        "{}",
+        serde_json::to_string(&result).expect("serializable guard result")
+    );
+    ExitCode::SUCCESS
+}
+
+fn cmd_schema() -> ExitCode {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&guard::tool_schema()).expect("serializable schema")
+    );
+    ExitCode::SUCCESS
+}
+
+fn cmd_eval(args: &[String]) -> ExitCode {
+    let skip_routing = args.iter().any(|a| a == "--skip-routing");
+    let skip_live_gemini = args.iter().any(|a| a == "--skip-live-gemini");
+    let skip_bench = args.iter().any(|a| a == "--skip-bench");
+    let filter_cases: Option<Vec<&str>> = args
+        .iter()
+        .position(|a| a == "--cases")
+        .and_then(|i| args.get(i + 1))
+        .map(|s| s.split(',').collect());
+
+    let routing = if skip_routing {
+        None
+    } else {
+        match eval::run_routing_evals(filter_cases.as_deref()) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                eprintln!("routing eval error: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
+
+    let benchmark = if skip_bench {
+        serde_json::json!({ "skipped": true })
+    } else {
+        match eval::run_benchmark(!skip_live_gemini) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("benchmark error: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
+
+    let route_ok = routing
+        .as_ref()
+        .is_none_or(|r| r.total == 0 || r.passed >= r.total.saturating_sub(1));
+
+    let report = eval::EvalReport { routing, benchmark };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report).expect("serializable eval report")
+    );
+    if route_ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("guard") => cmd_guard(),
+        Some("schema") => cmd_schema(),
+        Some("eval") => cmd_eval(&args[1..]),
+        _ => {
+            eprintln!(
+                "usage: gemini-escalate <guard|schema|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
+            );
+            ExitCode::from(64)
+        }
+    }
+}
