@@ -27,6 +27,44 @@ fn cmd_guard() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn cmd_route() -> ExitCode {
+    let mut buf = String::new();
+    if let Err(e) = io::stdin().read_to_string(&mut buf) {
+        eprintln!("failed to read stdin: {e}");
+        return ExitCode::from(2);
+    }
+    let input: guard::RouteInput = match serde_json::from_str(&buf) {
+        Ok(v) => v,
+        Err(e) => {
+            let out = serde_json::json!({
+                "allowed": false,
+                "route": {},
+                "error": format!("Refused: malformed route input ({e}).")
+            });
+            println!("{out}");
+            return ExitCode::SUCCESS;
+        }
+    };
+    let verdict = guard::check_route(&input);
+    println!(
+        "{}",
+        serde_json::to_string(&verdict).expect("serializable route verdict")
+    );
+    ExitCode::SUCCESS
+}
+
+fn cmd_route_schema() -> ExitCode {
+    let out = serde_json::json!({
+        "task_parameters": guard::route_task_parameters(),
+        "description": guard::route_description()
+    });
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&out).expect("serializable route schema")
+    );
+    ExitCode::SUCCESS
+}
+
 fn cmd_schema() -> ExitCode {
     println!(
         "{}",
@@ -89,11 +127,13 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("guard") => cmd_guard(),
+        Some("route") => cmd_route(),
+        Some("route-schema") => cmd_route_schema(),
         Some("schema") => cmd_schema(),
         Some("eval") => cmd_eval(&args[1..]),
         _ => {
             eprintln!(
-                "usage: gemini-escalate <guard|schema|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
+                "usage: gemini-escalate <guard|route|route-schema|schema|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
             );
             ExitCode::from(64)
         }
