@@ -61,7 +61,7 @@
                 ./modules/programs/development.nix
                 ./modules/programs/aerospace.nix
                 ./modules/programs/rex.nix
-                ./modules/programs/karabiner.nix
+                ./modules/programs/kanata.nix
                 ./modules/programs/git.nix
                 ./modules/programs/gh.nix
               ];
