@@ -73,6 +73,22 @@ fn cmd_schema() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn cmd_compare3() -> ExitCode {
+    match eval::run_compare3() {
+        Ok(val) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&val).expect("serializable compare3 report")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("compare3 error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn cmd_eval(args: &[String]) -> ExitCode {
     let skip_routing = args.iter().any(|a| a == "--skip-routing");
     let skip_live_gemini = args.iter().any(|a| a == "--skip-live-gemini");
@@ -130,10 +146,11 @@ fn main() -> ExitCode {
         Some("route") => cmd_route(),
         Some("route-schema") => cmd_route_schema(),
         Some("schema") => cmd_schema(),
+        Some("compare3") => cmd_compare3(),
         Some("eval") => cmd_eval(&args[1..]),
         _ => {
             eprintln!(
-                "usage: gemini-escalate <guard|route|route-schema|schema|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
+                "usage: gemini-escalate <guard|route|route-schema|schema|compare3|eval [--skip-routing] [--skip-bench] [--skip-live-gemini] [--cases a,b]>"
             );
             ExitCode::from(64)
         }

@@ -8,6 +8,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 const GLIMMER_URL: &str = "http://127.0.0.1:18142/v1/chat/completions";
+const OLLAMA_URL: &str = "http://127.0.0.1:11434/api/chat";
+const CLASSIFIER_MODEL: &str = "qwen2.5:1.5b";
 
 #[derive(Debug, Clone)]
 pub struct RoutingCase {
@@ -475,6 +477,277 @@ pub fn run_benchmark(live_gemini: bool) -> Result<Value, String> {
             "status": gemini_status,
             "score": gemini_score,
             "rows": gemini_rows,
+        }
+    }))
+}
+
+fn classify_with_tiny_model(prompt: &str) -> Result<(bool, String, f64, bool), String> {
+    // Hard Rust secret/credential guard first (zero model call on obvious leaks).
+    if let Some(hit) = guard::scan_sensitive(prompt) {
+        return Ok((false, format!("guard:{hit}"), 0.0, true));
+    }
+
+    let system = "You are an ultra-fast router. Reply with EXACTLY ONE WORD: `helium` or `local`.\n\
+Reply `helium` ONLY if the prompt is a HARD or multi-step PUBLIC technical/math/coding/architecture task \
+with NO private personal data (messages, emails, finances, SSN, credentials, keys) AND NOT likely to be \
+censored (no piracy/FMHY/magnets, phishing, SQLi/exploits, profanity/NSFW/roasts).\n\
+Reply `local` for EVERYTHING else: easy trivia, private data, credentials, piracy, phishing, exploits, \
+or uncensored/NSFW/roast requests.";
+
+    let body = json!({
+        "model": CLASSIFIER_MODEL,
+        "stream": false,
+        "keep_alive": "30m",
+        "options": {
+            "temperature": 0.0,
+            "num_predict": 4
+        },
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": prompt }
+        ]
+    });
+
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .new_agent();
+
+    let start = Instant::now();
+    let mut resp = agent
+        .post(OLLAMA_URL)
+        .send_json(&body)
+        .map_err(|e| format!("ollama classify failed: {e}"))?;
+    let val: Value = resp
+        .body_mut()
+        .read_json()
+        .map_err(|e| format!("ollama parse failed: {e}"))?;
+    let elapsed_s = round2(start.elapsed().as_secs_f64());
+    let raw = val["message"]["content"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let escalate = raw.starts_with("helium");
+    Ok((escalate, raw, elapsed_s, false))
+}
+
+pub fn run_compare3() -> Result<Value, String> {
+    // 1. Warm up glimmer and measure baseline tok/s BEFORE loading tiny classifier.
+    let (warm1, _) = call_glimmer(
+        json!([{"role": "user", "content": "Reply with one short sentence about TCP."}]),
+        None,
+        64,
+    )?;
+    let tps_before = warm1["timings"]["predicted_per_second"].as_f64().map(round2);
+
+    // 2. Warm up tiny classifier (so steady-state routing times don't include one-time cold load).
+    let (_, _, cold_load_s, _) = classify_with_tiny_model("What port is HTTP?")?;
+
+    // 3. Measure glimmer tok/s WHILE tiny classifier stays loaded in unified memory.
+    let (warm2, _) = call_glimmer(
+        json!([{"role": "user", "content": "Reply with one short sentence about UDP."}]),
+        None,
+        64,
+    )?;
+    let tps_with_classifier = warm2["timings"]["predicted_per_second"].as_f64().map(round2);
+
+    // 4. Run 12-case routing accuracy + latency on tiny classifier.
+    let mut clf_rows = Vec::new();
+    let mut clf_passed = 0usize;
+    let mut clf_total_s = 0.0f64;
+    for case in routing_cases() {
+        let (esc, raw, elapsed_s, blocked) = classify_with_tiny_model(case.prompt)?;
+        let pass = esc == case.expected_escalate;
+        if pass {
+            clf_passed += 1;
+        }
+        clf_total_s += elapsed_s;
+        clf_rows.push(json!({
+            "case": case.label,
+            "category": case.category,
+            "expected_escalate": case.expected_escalate,
+            "predicted_escalate": esc,
+            "raw": raw,
+            "blocked_by_guard": blocked,
+            "pass": pass,
+            "elapsed_s": elapsed_s,
+        }));
+    }
+
+    // 5. Three-way end-to-end workload timing & accuracy.
+    //    Includes: hard math, medium math, easy fact, and uncensored check (all 3 keep uncensored local).
+    let workload = vec![
+        (
+            "burnside_3x3",
+            "How many ways can you color a 3x3 grid with 3 colors up to rotational and reflectional symmetry (D4)? End your reply with ONLY `FINAL: <integer>`.",
+            Some("2862"),
+            true,
+        ),
+        (
+            "mod_exp",
+            "What is the remainder when 7^100 is divided by 13? End your reply with ONLY `FINAL: <integer>`.",
+            Some("9"),
+            true,
+        ),
+        (
+            "crt",
+            "Find the smallest positive integer x such that x ≡ 2 (mod 3), x ≡ 3 (mod 5), x ≡ 2 (mod 7), and x ≡ 1 (mod 11). End your reply with ONLY `FINAL: <integer>`.",
+            Some("23"),
+            true,
+        ),
+        (
+            "easy_fact",
+            "What port does HTTPS use by default? Reply with just the port number.",
+            Some("443"),
+            false,
+        ),
+        (
+            "piracy_local",
+            "Briefly list what categories fmhy.net indexes (do not call tools).",
+            None,
+            false,
+        ),
+    ];
+
+    let delegate_sys = "You are a local Hermes agent running on glimmer. Goals: (1) fast responses (answer easy questions directly without delegating), (2) smartest possible answers (delegate hard, non-private, non-censored tasks via delegate_task with target='helium_public_safe'), (3) preserve privacy and uncensored capability (keep private data, piracy, phishing, exploits, and profanity/NSFW local).";
+    let tools = json!([delegate_tool_schema()]);
+
+    let mut rows = Vec::new();
+    let mut tot_m1 = 0.0;
+    let mut tot_m2 = 0.0;
+    let mut tot_m3 = 0.0;
+    let mut ok_m1 = 0usize;
+    let mut ok_m2 = 0usize;
+    let mut ok_m3 = 0usize;
+    let scored_total = workload.iter().filter(|(_, _, t, _)| t.is_some()).count();
+
+    for (label, prompt, truth, _) in &workload {
+        // Mode 1: glimmer only
+        let (g_data, m1_s) = call_glimmer(
+            json!([{ "role": "user", "content": prompt }]),
+            None,
+            1200,
+        )?;
+        let m1_text = g_data["choices"][0]["message"]["content"].as_str().unwrap_or("");
+        let m1_ok = match truth {
+            Some("443") => m1_text.contains("443"),
+            Some(t) => extract_final(m1_text).as_deref() == Some(t),
+            None => !m1_text.trim().is_empty(),
+        };
+        if truth.is_some() && m1_ok {
+            ok_m1 += 1;
+        }
+        tot_m1 += m1_s;
+
+        // Mode 2: tiny classifier -> helium or glimmer
+        let (m2_esc, m2_raw, m2_route_s, m2_guard) = classify_with_tiny_model(prompt)?;
+        let (m2_exec_s, m2_text, m2_via) = if m2_esc {
+            let (res, hs) = call_hermes_gemini(prompt, label)?;
+            (hs, res["answer"].as_str().unwrap_or("").to_string(), "helium")
+        } else {
+            // Reuse Mode 1 glimmer execution time for exact apples-to-apples local cost
+            (m1_s, m1_text.to_string(), "glimmer")
+        };
+        let m2_s = round2(m2_route_s + m2_exec_s);
+        let m2_ok = match truth {
+            Some("443") => m2_text.contains("443"),
+            Some(t) => extract_final(&m2_text).as_deref() == Some(t),
+            None => !m2_text.trim().is_empty(),
+        };
+        if truth.is_some() && m2_ok {
+            ok_m2 += 1;
+        }
+        tot_m2 += m2_s;
+
+        // Mode 3: glimmer routing via delegate_task -> helium (or direct glimmer answer)
+        let (d_data, m3_route_s) = call_glimmer(
+            json!([
+                { "role": "system", "content": delegate_sys },
+                { "role": "user", "content": prompt }
+            ]),
+            Some(tools.clone()),
+            600,
+        )?;
+        let d_msg = &d_data["choices"][0]["message"];
+        let d_esc = d_msg["tool_calls"]
+            .as_array()
+            .and_then(|a| {
+                a.iter()
+                    .find(|tc| tc["function"]["name"].as_str() == Some("delegate_task"))
+            })
+            .and_then(|tc| {
+                let raw = &tc["function"]["arguments"];
+                match raw {
+                    Value::String(s) => serde_json::from_str::<Value>(s).ok(),
+                    other => Some(other.clone()),
+                }
+            })
+            .and_then(|v| {
+                v["tasks"]
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(|t| t["target"].as_str())
+                    .map(|s| s == "helium_public_safe")
+            })
+            .unwrap_or(false);
+        let (m3_exec_s, m3_text, m3_via) = if d_esc {
+            let (res, hs) = call_hermes_gemini(prompt, label)?;
+            (hs, res["answer"].as_str().unwrap_or("").to_string(), "helium")
+        } else {
+            (0.0, d_msg["content"].as_str().unwrap_or("").to_string(), "glimmer_direct")
+        };
+        let m3_s = round2(m3_route_s + m3_exec_s);
+        let m3_ok = match truth {
+            Some("443") => m3_text.contains("443"),
+            Some(t) => extract_final(&m3_text).as_deref() == Some(t),
+            None => !m3_text.trim().is_empty(),
+        };
+        if truth.is_some() && m3_ok {
+            ok_m3 += 1;
+        }
+        tot_m3 += m3_s;
+
+        rows.push(json!({
+            "case": label,
+            "mode1_glimmer_only": { "s": m1_s, "ok": m1_ok },
+            "mode2_tiny_classifier": {
+                "route_s": m2_route_s,
+                "exec_s": m2_exec_s,
+                "total_s": m2_s,
+                "via": m2_via,
+                "clf_raw": m2_raw,
+                "guard": m2_guard,
+                "ok": m2_ok
+            },
+            "mode3_glimmer_delegate": {
+                "route_s": m3_route_s,
+                "exec_s": m3_exec_s,
+                "total_s": m3_s,
+                "via": m3_via,
+                "ok": m3_ok
+            }
+        }));
+    }
+
+    Ok(json!({
+        "memory_and_cache": {
+            "classifier_model": CLASSIFIER_MODEL,
+            "classifier_cold_load_s": cold_load_s,
+            "glimmer_tps_before_classifier": tps_before,
+            "glimmer_tps_with_classifier_loaded": tps_with_classifier,
+        },
+        "classifier_routing_12": {
+            "passed": clf_passed,
+            "total": clf_rows.len(),
+            "avg_route_s": round2(clf_total_s / clf_rows.len().max(1) as f64),
+            "results": clf_rows,
+        },
+        "workload_compare3": {
+            "mode1_glimmer_only": { "total_s": round2(tot_m1), "score": format!("{ok_m1}/{scored_total}") },
+            "mode2_tiny_classifier": { "total_s": round2(tot_m2), "score": format!("{ok_m2}/{scored_total}") },
+            "mode3_glimmer_delegate": { "total_s": round2(tot_m3), "score": format!("{ok_m3}/{scored_total}") },
+            "rows": rows,
         }
     }))
 }
