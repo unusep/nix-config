@@ -179,6 +179,7 @@
     };
     taps = [
       "artemnovichkov/tap"
+      "thaw-app/tap"
     ];
     brews = [
       # Homebrew provides a bottle; the nixpkgs watchman package builds a
@@ -196,6 +197,7 @@
       "docker-desktop"
       "google-chrome"
       "karabiner-elements"
+      "thaw-app/tap/thaw@2"
       "ollama-app"
       "raycast"
       "zoom"
