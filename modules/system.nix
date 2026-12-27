@@ -211,6 +211,7 @@
       "slack"
       "chatgpt"
       "google-gemini"
+      "pi-roam"
     ];
   };
 
