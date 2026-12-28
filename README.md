@@ -17,7 +17,8 @@ sudo HOSTNAME="$(scutil --get LocalHostName)" /run/current-system/sw/bin/darwin-
 - `flake.nix` / `flake.lock` - Flake entry point and pinned inputs
 - `modules/system.nix` - macOS defaults, system packages, Homebrew brews/casks, sudoers, and launchd daemons
 - `modules/home-manager.nix` - Home Manager packages, Hermes helper/tailscale agents, daily flake update, and `nup`
-- `modules/programs/` - Per-app configs (AeroSpace, Rex, Karabiner, HRM, Zsh, Git, GitHub CLI, Neovim, dev tooling)
+- `modules/programs/` - Per-app configs (AeroSpace, OmniWM, Rex, Karabiner, HRM, Zsh, Git, GitHub CLI, Neovim, dev tooling)
+- `omniwm/` - OmniWM Luau settings, keybindings, and shell layout
 - `rex/` - Rex Lua configuration and helper script
 - `nvim/` - LazyVim configuration
 

@@ -60,6 +60,7 @@
                 ./modules/programs/editor.nix
                 ./modules/programs/development.nix
                 ./modules/programs/aerospace.nix
+                ./modules/programs/omniwm.nix
                 ./modules/programs/rex.nix
                 ./modules/programs/karabiner.nix
                 ./modules/programs/hrm.nix
