@@ -58,13 +58,21 @@ pub fn parse_unix(s: &str) -> Result<i64, String> {
     Err(format!("invalid timestamp '{trimmed}'"))
 }
 
-/// Parses local America/New_York `YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:00`.
+/// Parses local America/New_York `YYYY-MM-DDTHH:MM`, `YYYY-MM-DDTHH:MM:00`,
+/// or RFC3339 timestamps with explicit offset/`Z` and zero seconds (e.g. `2026-12-30T15:00:00-05:00`).
 /// Rejects nonexistent or ambiguous DST times and non-zero seconds.
 pub fn stamp(s: &str) -> Result<i64, String> {
     static SEC00_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$").unwrap());
     static MIN_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$").unwrap());
+    static RFC3339_SEC00_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:Z|[+-]\d{2}:\d{2})$").unwrap());
+    if RFC3339_SEC00_RE.is_match(s) {
+        let dt = DateTime::parse_from_rfc3339(s)
+            .map_err(|e| format!("invalid RFC3339 time '{s}': {e}"))?;
+        return Ok(dt.timestamp());
+    }
     let clean = if SEC00_RE.is_match(s) {
         &s[..s.len() - 3]
     } else if MIN_RE.is_match(s) {

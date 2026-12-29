@@ -150,6 +150,39 @@
     ${user} ALL=(root) NOPASSWD: SETENV: /run/current-system/sw/bin/darwin-rebuild, /usr/sbin/installer
   '';
 
+  # Global Hermes Agent managed baseline (root-owned, enforced across all profiles).
+  environment.etc."hermes/config.yaml".text = ''
+    terminal:
+      backend: glassbox
+    approvals:
+      cron_mode: deny
+      unattended_mode: deny
+      single_query_mode: deny
+      deny:
+        - "git push --force*"
+        - "*| *sh"
+        - "*| *bash"
+        - "sudo *"
+        - "security find-*-password*"
+        - "security dump-keychain*"
+    security:
+      redact_secrets: true
+    checkpoints:
+      enabled: true
+    plugins:
+      auto_apply: false
+      entries:
+        glassbox:
+          settings:
+            network: true
+            audit: true
+            deny_paths:
+              - "~/.local/share/muse-glimmer/local.key"
+              - "~/Library/Group Containers/2BUA8C4S2C.com.1password"
+              - "~/Library/Group Containers/group.2BUA8C4S2C.com.1password"
+              - "~/Library/Application Support/1Password"
+  '';
+
   system.activationScripts.preActivation.text = ''
     if [ -d /Users/${user}/nix-config/.git ]; then
       chown -R ${user}:staff /Users/${user}/nix-config/.git
@@ -173,8 +206,8 @@
     onActivation = {
       autoUpdate = true;
       cleanup = "uninstall";
-      # Keep cask upgrades off so sudo-requiring casks (e.g. docker-desktop)
-      # never block unattended rebuilds; CLI formulae are upgraded by `nup`.
+      # Keep cask upgrades off so sudo-requiring casks never block unattended
+      # rebuilds; CLI formulae are upgraded by `nup`.
       upgrade = false;
     };
     taps = [
@@ -195,7 +228,6 @@
       "bambu-studio"
       "1password"
       "claude"
-      "docker-desktop"
       "google-chrome"
       "wontaeyang/hrm/hrm"
       "karabiner-elements"

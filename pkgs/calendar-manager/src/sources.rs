@@ -224,6 +224,16 @@ pub fn gmail(a: i64, b: i64, warnings: &mut BTreeSet<String>) -> Result<Vec<RawM
     Ok(rows)
 }
 
+pub fn has_other_attendees(event: &Value) -> bool {
+    event
+        .get("attendees")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|a| a.get("self").and_then(Value::as_bool) != Some(true))
+        })
+}
+
 pub fn calendar_events(a: i64, b: i64) -> Result<Vec<CalEvent>, String> {
     let cal = google_call("GOOGLECALENDAR_GET_CALENDAR", json!({"calendar_id": "primary"}))?;
     let cid = cal
@@ -270,12 +280,8 @@ pub fn calendar_events(a: i64, b: i64) -> Result<Vec<CalEvent>, String> {
             if end <= start {
                 return Err("event end <= start".to_string());
             }
-            let has_attendees = e
-                .get("attendees")
-                .and_then(Value::as_array)
-                .is_some_and(|a| !a.is_empty());
             let blocked = e.get("recurringEventId").is_some_and(|v| !v.is_null())
-                || has_attendees
+                || has_other_attendees(e)
                 || e.get("attendeesOmitted").and_then(Value::as_bool) == Some(true)
                 || e.pointer("/start/date").is_some();
             let summary = e
@@ -291,7 +297,108 @@ pub fn calendar_events(a: i64, b: i64) -> Result<Vec<CalEvent>, String> {
 }
 
 pub fn calendar(now: i64) -> Result<(String, Vec<CalEvent>), String> {
-    Ok((TARGET.to_string(), calendar_events(now, now + 92 * 86_400)?))
+    // Include the past 7 days so same-day/recent meetings remain visible for reschedule/delete context.
+    Ok((
+        TARGET.to_string(),
+        calendar_events(now - 7 * 86_400, now + 92 * 86_400)?,
+    ))
+}
+
+/// Broad read-only Gmail search across history (no drafts/spam/trash, previews only).
+pub fn gmail_search(
+    keyword: &str,
+    days_back: i64,
+    limit: usize,
+    now: i64,
+) -> Result<Vec<RawMessage>, String> {
+    let kw = keyword.trim();
+    if kw.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let profile = google_call("GMAIL_GET_PROFILE", json!({}))?;
+    let email = profile
+        .get("emailAddress")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !email.eq_ignore_ascii_case(TARGET) {
+        return Err("unexpected Gmail account".to_string());
+    }
+    let after = now - days_back.clamp(1, 365) * 86_400;
+    let max_results = limit.clamp(1, 25);
+    let safe_kw = kw.replace('"', " ");
+    let data = google_call(
+        "GMAIL_FETCH_EMAILS",
+        json!({
+            "user_id": TARGET,
+            "query": format!("\"{safe_kw}\" after:{after} -in:drafts"),
+            "max_results": max_results,
+            "include_payload": false,
+            "include_spam_trash": false,
+            "verbose": false,
+        }),
+    )?;
+    let mut rows = Vec::new();
+    let Some(msgs) = data.get("messages").and_then(Value::as_array) else {
+        return Ok(rows);
+    };
+    for m in msgs {
+        let ts = if let Some(ms_str) = m.get("internalDate").and_then(Value::as_str) {
+            ms_str.parse::<i64>().unwrap_or(0) / 1000
+        } else if let Some(ms) = m.get("internalDate").and_then(Value::as_i64) {
+            ms / 1000
+        } else if let Some(d) = m
+            .get("messageTimestamp")
+            .or_else(|| m.get("date"))
+            .and_then(Value::as_str)
+        {
+            parse_unix(d).unwrap_or(0)
+        } else {
+            0
+        };
+        if ts == 0 {
+            continue;
+        }
+        let labels: Vec<&str> = m
+            .get("labelIds")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if labels.iter().any(|l| matches!(*l, "DRAFT" | "SPAM" | "TRASH")) {
+            continue;
+        }
+        let preview = match m.get("snippet").or_else(|| m.get("preview")) {
+            Some(Value::Object(obj)) => obj.get("body").and_then(Value::as_str).unwrap_or(""),
+            Some(Value::String(s)) => s.as_str(),
+            _ => "",
+        };
+        let subj = m.get("subject").and_then(Value::as_str).unwrap_or("");
+        let text = format!("{subj}\n{}", html_unescape(preview))
+            .trim()
+            .to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let thread = m
+            .get("threadId")
+            .or_else(|| m.get("messageId"))
+            .or_else(|| m.get("id"))
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string();
+        let who = if labels.contains(&"SENT") {
+            "me".to_string()
+        } else {
+            sender_label(m.get("sender").or_else(|| m.get("from")))
+        };
+        rows.push(RawMessage {
+            ts,
+            thread,
+            sender: who,
+            body: text,
+        });
+    }
+    rows.sort_by_key(|r| r.ts);
+    Ok(rows)
 }
 
 pub fn imsg_call(cmd: &str, extra_args: &[&str], contacts_source: Option<&str>) -> Result<Vec<Value>, String> {
@@ -438,5 +545,171 @@ pub fn imessage(a: i64, b: i64, warnings: &mut BTreeSet<String>) -> Result<Vec<R
             warnings.insert("iMessage partial".to_string());
         }
     }
+    Ok(rows)
+}
+
+/// Broad read-only search across iMessage chats in the last `days_back` days.
+pub fn imessage_search(
+    keyword: &str,
+    days_back: i64,
+    limit: usize,
+    now: i64,
+) -> Result<Vec<RawMessage>, String> {
+    let needle = keyword.trim().to_lowercase();
+    if needle.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let since = now - days_back.clamp(1, 365) * 86_400;
+    let cap = limit.clamp(1, 25);
+    let chats = imsg_call("chats", &["--limit", "500"], Some("addressbook"))?;
+    let start_iso = iso_utc(since);
+    let end_iso = iso_utc(now);
+    let mut matches = Vec::new();
+    for chat in chats {
+        if chat.get("service").and_then(Value::as_str) != Some("iMessage") {
+            continue;
+        }
+        if let Some(upd) = chat_updated(&chat)
+            && parse_unix(upd).is_ok_and(|ts| ts < since)
+        {
+            continue;
+        }
+        let Some(cid_num) = chat.get("id").and_then(Value::as_i64) else {
+            continue;
+        };
+        let cid = cid_num.to_string();
+        let contact_name = chat
+            .get("contact_name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let direct = chat.get("is_group").and_then(Value::as_bool) == Some(false);
+        let contact_matches = contact_name.to_lowercase().contains(&needle);
+        let history = match imsg_call(
+            "history",
+            &["--chat-id", &cid, "--start", &start_iso, "--end", &end_iso, "--limit", "200"],
+            Some("addressbook"),
+        ) {
+            Ok(h) => h,
+            Err(_) => continue,
+        };
+        for msg in history {
+            if msg.get("is_unsent").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            let Some(body) = msg.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let Some(created) = msg.get("created_at").and_then(Value::as_str) else {
+                continue;
+            };
+            let Ok(ts) = parse_unix(created) else {
+                continue;
+            };
+            if ts < since || ts > now {
+                continue;
+            }
+            let is_from_me = msg.get("is_from_me").and_then(Value::as_bool).unwrap_or(false);
+            let who = if is_from_me {
+                "me".to_string()
+            } else {
+                let name_val = msg
+                    .get("sender_name")
+                    .filter(|v| !v.is_null() && v.as_str() != Some(""))
+                    .or_else(|| {
+                        if direct && !contact_name.is_empty() {
+                            chat.get("contact_name")
+                        } else {
+                            None
+                        }
+                    })
+                    .or_else(|| msg.get("sender"));
+                sender_label(name_val)
+            };
+            if body.to_lowercase().contains(&needle)
+                || who.to_lowercase().contains(&needle)
+                || contact_matches
+            {
+                matches.push(RawMessage {
+                    ts,
+                    thread: cid.clone(),
+                    sender: who,
+                    body: body.to_string(),
+                });
+            }
+        }
+    }
+    matches.sort_by(|a, b| b.ts.cmp(&a.ts));
+    matches.truncate(cap);
+    matches.sort_by_key(|r| r.ts);
+    Ok(matches)
+}
+
+/// Fetch up to `limit` recent messages in one iMessage chat strictly before `before_ts`.
+pub fn recent_imessage_thread_messages(
+    chat_id: &str,
+    before_ts: i64,
+    limit: usize,
+) -> Result<Vec<RawMessage>, String> {
+    let cid = chat_id.trim();
+    if cid.is_empty() || !cid.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(Vec::new());
+    }
+    let lim = limit.clamp(1, 50).to_string();
+    let end_iso = iso_utc(before_ts);
+    let fallback_contact = imsg_call("chats", &["--limit", "200"], Some("addressbook"))
+        .ok()
+        .and_then(|chats| {
+            chats.into_iter().find(|c| {
+                c.get("id").and_then(Value::as_i64).map(|i| i.to_string()).as_deref() == Some(cid)
+                    && c.get("is_group").and_then(Value::as_bool) == Some(false)
+            })
+        })
+        .and_then(|c| c.get("contact_name").and_then(Value::as_str).map(str::to_string))
+        .filter(|s| !s.is_empty());
+    let history = imsg_call(
+        "history",
+        &["--chat-id", cid, "--end", &end_iso, "--limit", &lim],
+        Some("addressbook"),
+    )?;
+    let mut rows = Vec::new();
+    for msg in history {
+        if msg.get("is_unsent").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let Some(body) = msg.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(created) = msg.get("created_at").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(ts) = parse_unix(created) else {
+            continue;
+        };
+        if ts >= before_ts {
+            continue;
+        }
+        let is_from_me = msg.get("is_from_me").and_then(Value::as_bool).unwrap_or(false);
+        let who = if is_from_me {
+            "me".to_string()
+        } else {
+            let name_val = msg
+                .get("sender_name")
+                .filter(|v| !v.is_null() && v.as_str() != Some(""));
+            if let Some(v) = name_val {
+                sender_label(Some(v))
+            } else if let Some(ref c) = fallback_contact {
+                c.clone()
+            } else {
+                sender_label(msg.get("sender"))
+            }
+        };
+        rows.push(RawMessage {
+            ts,
+            thread: cid.to_string(),
+            sender: who,
+            body: body.to_string(),
+        });
+    }
+    rows.sort_by_key(|r| r.ts);
     Ok(rows)
 }

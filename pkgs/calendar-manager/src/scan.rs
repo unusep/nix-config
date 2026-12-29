@@ -1,7 +1,7 @@
 use crate::beeper;
 use crate::presentation::Proposal;
-use crate::review_agent::{ask, review_with, Engine};
-use crate::sources::{calendar, gmail, imessage, RawMessage};
+use crate::review_agent::{ask, review_with_hooks, Engine, ReadHooks, ThreadContext};
+use crate::sources::{calendar, gmail, gmail_search, imessage, imessage_search, recent_imessage_thread_messages, RawMessage};
 use crate::state::{atomic_write, publish, read_stamp, stampfile};
 use crate::time_util::{format_row_time, ny_date, yesterday_8am_ny};
 use crate::validate::{CalEvent, Row};
@@ -12,6 +12,60 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const ALL_SOURCES: [&str; 3] = ["Beeper", "Gmail preview", "iMessage"];
+
+struct LiveReadHooks<'a> {
+    root: &'a Path,
+}
+
+impl ReadHooks for LiveReadHooks<'_> {
+    fn thread_history(
+        &mut self,
+        source: &str,
+        thread_id: &str,
+        limit: usize,
+        now: i64,
+    ) -> Result<Vec<RawMessage>, String> {
+        match source {
+            "iMessage" => recent_imessage_thread_messages(thread_id, now, limit),
+            "Beeper" => beeper::recent_thread_messages(self.root, thread_id, now, limit),
+            "Gmail preview" => Ok(Vec::new()),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    fn search_messages(
+        &mut self,
+        keyword: &str,
+        source: &str,
+        days_back: i64,
+        limit: usize,
+        now: i64,
+    ) -> Result<Vec<RawMessage>, String> {
+        let src = source.to_lowercase();
+        let all = src.is_empty() || src == "all";
+        let mut out = Vec::new();
+        if all || src.contains("imessage") {
+            if let Ok(mut rows) = imessage_search(keyword, days_back, limit, now) {
+                out.append(&mut rows);
+            }
+        }
+        if all || src.contains("beeper") {
+            if let Ok(mut rows) = beeper::search_messages(self.root, keyword, days_back, limit, now) {
+                out.append(&mut rows);
+            }
+        }
+        if all || src.contains("gmail") || src.contains("mail") {
+            if let Ok(mut rows) = gmail_search(keyword, days_back, limit, now) {
+                out.append(&mut rows);
+            }
+        }
+        out.sort_by_key(|r| r.ts);
+        if out.len() > limit {
+            out.drain(..out.len() - limit);
+        }
+        Ok(out)
+    }
+}
 
 pub fn unix_now() -> i64 {
     SystemTime::now()
@@ -55,7 +109,9 @@ where
         }
         let mut local = BTreeSet::new();
         match reader(source, since, now, &mut local) {
-            Ok(msgs) => {
+            Ok(mut msgs) => {
+                // Sort chronologically by true Unix timestamp (not weekday-prefixed string!).
+                msgs.sort_by_key(|m| m.ts);
                 for m in msgs {
                     if m.ts < since || m.ts >= now {
                         continue;
@@ -98,11 +154,41 @@ pub fn triage_with<C, R>(
     checkpoints: &mut BTreeMap<String, PathBuf>,
     context: Option<&ContextMap>,
     calendar_fn: C,
-    mut review_fn: R,
+    review_fn: R,
 ) -> (Vec<Proposal>, Option<String>)
 where
     C: FnOnce(i64) -> Result<(String, Vec<CalEvent>), String>,
     R: FnMut(&Path, &[Row], &[Row], &[CalEvent], i64, &mut BTreeSet<String>, Instant) -> Result<Vec<Proposal>, String>,
+{
+    let mut rf = review_fn;
+    triage_with_ctx(
+        root,
+        threads,
+        now,
+        warnings,
+        checkpoints,
+        context,
+        calendar_fn,
+        |r, _key, batch, all_rows, events, t, w, deadline| {
+            rf(r, batch, all_rows, events, t, w, deadline)
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn triage_with_ctx<C, R>(
+    root: &Path,
+    threads: &mut ThreadsMap,
+    now: i64,
+    warnings: &mut BTreeSet<String>,
+    checkpoints: &mut BTreeMap<String, PathBuf>,
+    context: Option<&ContextMap>,
+    calendar_fn: C,
+    mut review_fn: R,
+) -> (Vec<Proposal>, Option<String>)
+where
+    C: FnOnce(i64) -> Result<(String, Vec<CalEvent>), String>,
+    R: FnMut(&Path, &(String, String), &[Row], &[Row], &[CalEvent], i64, &mut BTreeSet<String>, Instant) -> Result<Vec<Proposal>, String>,
 {
     let (uid, events) = match calendar_fn(now) {
         Ok(res) => res,
@@ -117,7 +203,6 @@ where
     let mut result = Vec::new();
     for (key, rows) in threads.iter_mut() {
         let source = &key.0;
-        rows.sort_by(|a, b| a[0].cmp(&b[0]));
         let history = context.and_then(|c| c.get(key)).map(Vec::as_slice).unwrap_or(&[]);
         let mut i = 0;
         while i < rows.len() {
@@ -128,13 +213,13 @@ where
             }
             let end = (i + 16).min(rows.len());
             let mut prefix: Vec<Row> = history.iter().cloned().chain(rows[..i].iter().cloned()).collect();
-            if prefix.len() > 5 {
-                prefix.drain(..prefix.len() - 5);
+            if prefix.len() > 20 {
+                prefix.drain(..prefix.len() - 20);
             }
             let mut batch = prefix;
             batch.extend(rows[i..end].iter().cloned());
             let mut local = BTreeSet::new();
-            match review_fn(root, &batch, &all_rows, &events, now, &mut local, deadline) {
+            match review_fn(root, key, &batch, &all_rows, &events, now, &mut local, deadline) {
                 Ok(items) => {
                     for mut p in items {
                         p.source = source.clone();
@@ -160,7 +245,7 @@ where
 pub fn scan_live_or_daily(
     root: &Path,
     selected: Option<&[String]>,
-    context: Option<&mut ContextMap>,
+    mut context: Option<&mut ContextMap>,
     engine: Engine,
     now: i64,
 ) -> Result<(Vec<String>, BTreeSet<String>), String> {
@@ -209,6 +294,45 @@ pub fn scan_live_or_daily(
             other => Err(format!("unknown source {other}")),
         });
 
+    // Backfill recent thread history for live cold threads so multi-turn replies ("Yup",
+    // "Same time?", "Can we do Wednesday instead?") always start with real context.
+    if live && let Some(ctx) = context.as_deref_mut() {
+        for key in threads.keys() {
+            let need = 20usize;
+            if ctx.get(key).is_some_and(|v| v.len() >= 10) {
+                continue;
+            }
+            let fetched = match key.0.as_str() {
+                "Beeper" => beeper::recent_thread_messages(root, &key.1, now - 1, need),
+                "iMessage" => recent_imessage_thread_messages(&key.1, now - 1, need),
+                _ => continue,
+            };
+            if let Ok(hist) = fetched && !hist.is_empty() {
+                let mut rows: Vec<Row> = hist
+                    .into_iter()
+                    .map(|m| {
+                        let body = if m.body.chars().count() > 4000 {
+                            m.body.chars().take(4000).collect()
+                        } else {
+                            m.body
+                        };
+                        [format_row_time(m.ts), m.sender, body]
+                    })
+                    .collect();
+                // Drop any rows already present in the current live batch so we don't duplicate them.
+                if let Some(cur) = threads.get(key) {
+                    rows.retain(|r| !cur.contains(r));
+                }
+                if !rows.is_empty() {
+                    if rows.len() > 20 {
+                        rows.drain(..rows.len() - 20);
+                    }
+                    ctx.insert(key.clone(), rows);
+                }
+            }
+        }
+    }
+
     if live && threads.is_empty() {
         for f in checkpoints.values() {
             let _ = atomic_write(f, &now.to_string());
@@ -220,7 +344,8 @@ pub fn scan_live_or_daily(
         return Ok((Vec::new(), warnings));
     }
 
-    let (items, uid) = triage_with(
+    let mut live_hooks = LiveReadHooks { root };
+    let (items, uid) = triage_with_ctx(
         root,
         &mut threads,
         now,
@@ -228,10 +353,24 @@ pub fn scan_live_or_daily(
         &mut checkpoints,
         context.as_deref(),
         calendar,
-        |r, batch, all_rows, events, t, w, deadline| {
-            review_with(r, batch, all_rows, events, t, w, deadline, 8, |msgs| {
-                ask(engine, msgs)
-            })
+        |r, key, batch, all_rows, events, t, w, deadline| {
+            let tc = ThreadContext {
+                source: &key.0,
+                thread_id: &key.1,
+            };
+            review_with_hooks(
+                r,
+                batch,
+                all_rows,
+                events,
+                t,
+                w,
+                deadline,
+                8,
+                Some(tc),
+                &mut live_hooks,
+                |msgs| ask(engine, msgs),
+            )
         },
     );
 
@@ -255,8 +394,8 @@ pub fn scan_live_or_daily(
         for (key, rows) in threads {
             let entry = ctx.entry(key).or_default();
             entry.extend(rows);
-            if entry.len() > 5 {
-                entry.drain(..entry.len() - 5);
+            if entry.len() > 20 {
+                entry.drain(..entry.len() - 20);
             }
         }
         while ctx.len() > 100 {

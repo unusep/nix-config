@@ -32,6 +32,7 @@
     gopls
     pnpm
     yarn
+    wrangler
     ruff
     pyright
     typescript-language-server

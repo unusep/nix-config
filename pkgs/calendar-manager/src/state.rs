@@ -102,7 +102,7 @@ pub fn active_proposals(root: &Path, now: i64) -> (Vec<Proposal>, Vec<String>) {
         .items
         .into_iter()
         .filter(|p| {
-            p.start.min(p.expires.unwrap_or(data.expires)) > now
+            p.expiry_anchor().min(p.expires.unwrap_or(data.expires)) > now
                 && !root.join(format!("decision-{}", p.id)).exists()
         })
         .collect();
@@ -127,7 +127,7 @@ pub fn publish(
     let mut kept: Vec<Proposal> = data
         .items
         .into_iter()
-        .filter(|p| p.start > now && p.expires.unwrap_or(data.expires) > now)
+        .filter(|p| p.expiry_anchor() > now && p.expires.unwrap_or(data.expires) > now)
         .collect();
     let mut known: BTreeSet<String> = kept.iter().map(identity).collect();
     let mut added = Vec::new();

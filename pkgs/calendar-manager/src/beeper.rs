@@ -175,6 +175,141 @@ pub fn messages(root: &Path, a: i64, b: i64, _w: &mut BTreeSet<String>) -> Resul
     Err("beeper exceeded 200 pages".to_string())
 }
 
+/// Fetch up to `limit` recent messages in one Beeper thread strictly before `before_ts`.
+/// `thread_key` is formatted as `"{accountID}:{chatID}"`.
+pub fn recent_thread_messages(
+    root: &Path,
+    thread_key: &str,
+    before_ts: i64,
+    limit: usize,
+) -> Result<Vec<RawMessage>, String> {
+    let chat_id = thread_key
+        .split_once(':')
+        .map(|(_, c)| c)
+        .unwrap_or(thread_key)
+        .trim();
+    if chat_id.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (port, token) = access(root)?;
+    let lim = limit.clamp(1, 50).to_string();
+    let params = vec![
+        ("chatIDs".to_string(), chat_id.to_string()),
+        ("dateBefore".to_string(), iso_utc(before_ts)),
+        ("limit".to_string(), lim),
+        ("includeMuted".to_string(), "true".to_string()),
+        ("excludeLowPriority".to_string(), "false".to_string()),
+    ];
+    let data = search_page(port, &token, &params)?;
+    let Some(items) = data.get("items").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut rows = Vec::new();
+    for m in items {
+        if m.get("isDeleted").and_then(Value::as_bool) == Some(true)
+            || m.get("isHidden").and_then(Value::as_bool) == Some(true)
+        {
+            continue;
+        }
+        let Some(text) = m.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(ts_str) = m.get("timestamp").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(ts) = parse_unix(ts_str) else {
+            continue;
+        };
+        if ts >= before_ts {
+            continue;
+        }
+        let who = if m.get("isSender").and_then(Value::as_bool) == Some(true) {
+            "me".to_string()
+        } else {
+            sender_label(
+                m.get("senderName")
+                    .or_else(|| m.get("sender"))
+                    .or_else(|| m.get("senderID")),
+            )
+        };
+        rows.push(RawMessage {
+            ts,
+            thread: thread_key.to_string(),
+            sender: who,
+            body: text.to_string(),
+        });
+    }
+    rows.sort_by_key(|r| r.ts);
+    Ok(rows)
+}
+
+/// Broad read-only search across Beeper message history.
+pub fn search_messages(
+    root: &Path,
+    query: &str,
+    days_back: i64,
+    limit: usize,
+    now: i64,
+) -> Result<Vec<RawMessage>, String> {
+    let q = query.trim();
+    if q.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let (port, token) = access(root)?;
+    let since = now - days_back.clamp(1, 365) * 86_400;
+    let params = vec![
+        ("query".to_string(), q.to_string()),
+        ("dateAfter".to_string(), iso_utc(since)),
+        ("dateBefore".to_string(), iso_utc(now)),
+        ("limit".to_string(), limit.clamp(1, 25).to_string()),
+        ("includeMuted".to_string(), "true".to_string()),
+        ("excludeLowPriority".to_string(), "false".to_string()),
+    ];
+    let data = search_page(port, &token, &params)?;
+    let Some(items) = data.get("items").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut rows = Vec::new();
+    for m in items {
+        if m.get("isDeleted").and_then(Value::as_bool) == Some(true)
+            || m.get("isHidden").and_then(Value::as_bool) == Some(true)
+        {
+            continue;
+        }
+        let Some(text) = m.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(ts_str) = m.get("timestamp").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(ts) = parse_unix(ts_str) else {
+            continue;
+        };
+        if ts < since || ts > now {
+            continue;
+        }
+        let acct = m.get("accountID").and_then(Value::as_str).unwrap_or("");
+        let chat = m.get("chatID").and_then(Value::as_str).unwrap_or("");
+        let who = if m.get("isSender").and_then(Value::as_bool) == Some(true) {
+            "me".to_string()
+        } else {
+            sender_label(
+                m.get("senderName")
+                    .or_else(|| m.get("sender"))
+                    .or_else(|| m.get("senderID")),
+            )
+        };
+        rows.push(RawMessage {
+            ts,
+            thread: format!("{acct}:{chat}"),
+            sender: who,
+            body: text.to_string(),
+        });
+    }
+    rows.sort_by_key(|r| r.ts);
+    Ok(rows)
+}
+
 pub fn subscribe(root: &Path) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, String> {
     let (port, token) = access(root)?;
     let url = format!("ws://127.0.0.1:{port}/v1/ws");

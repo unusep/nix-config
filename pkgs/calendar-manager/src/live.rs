@@ -55,7 +55,7 @@ fn deliver_notice(root: &Path, ids: &[String]) -> Result<(), String> {
             .iter()
             .filter(|p| {
                 ids.contains(&p.id)
-                    && p.start > now
+                    && p.expiry_anchor() > now
                     && !root.join(format!("decision-{}", p.id)).exists()
             })
             .cloned()
@@ -93,6 +93,7 @@ fn deliver_notice(root: &Path, ids: &[String]) -> Result<(), String> {
 import json, sys
 from pathlib import Path
 sys.path.insert(0, {ha:?})
+import hermes_bootstrap
 from bots.live_delivery import deliver_to_live_owner, find_canonical_live_owner
 home = Path({prof:?})
 owner = find_canonical_live_owner(home)
@@ -353,7 +354,7 @@ pub fn run_live(parent_pid: Option<u32>, engine: Engine) -> Result<(), String> {
         }
         let todo = due_sources(check, now, &dirty);
         check = next_flush(now);
-        if now - last_clear >= 1800 {
+        if now - last_clear >= 86_400 {
             context.clear();
             last_clear = now;
         }
